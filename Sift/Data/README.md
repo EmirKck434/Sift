@@ -1,2 +1,4 @@
-Bu klasör ilerleyen aşamalarda JSON ve daha sonra MySQL veri erişimi için kullanılacak.
-Aşama 1'de veri kaydı veya veri erişim sınıfı bulunmaz.
+`IRuleRepository`, kural yükleme ve kaydetme sözleşmesidir.
+`JsonRuleRepository`, System.Text.Json kullanarak kuralları
+`%LocalAppData%\Sift\rules.json` altında saklar.
+MySQL desteği ileride aynı arayüzün ayrı bir uygulaması olarak eklenebilir.

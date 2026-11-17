@@ -8,6 +8,8 @@ partial class MainForm
     private TextBox folderPathTextBox = null!;
     private DataGridView filesGrid = null!;
     private Label statusLabel = null!;
+    private CheckBox showHiddenCheckBox = null!;
+    private CheckBox includeSubfoldersCheckBox = null!;
 
     private void InitializeComponent()
     {
@@ -69,12 +71,14 @@ partial class MainForm
         folderLayout.Controls.Add(selectFolderButton, 1, 0);
         layout.Controls.Add(folderLayout, 0, 2);
 
-        layout.Controls.Add(new Label
-        {
-            Text = "DOSYALAR     •     Kurallar, önizleme ve geçmiş sonraki aşamalarda eklenecek.",
-            Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft,
-            ForeColor = Color.FromArgb(71, 85, 105)
-        }, 0, 3);
+        var optionsPanel = new FlowLayoutPanel { Dock = DockStyle.Fill };
+        showHiddenCheckBox = new CheckBox { Text = "Gizli ve sistem dosyalarını göster", AutoSize = true };
+        includeSubfoldersCheckBox = new CheckBox { Text = "Alt klasörleri tara", AutoSize = true };
+        showHiddenCheckBox.CheckedChanged += ScanOptions_Changed;
+        includeSubfoldersCheckBox.CheckedChanged += ScanOptions_Changed;
+        optionsPanel.Controls.Add(showHiddenCheckBox);
+        optionsPanel.Controls.Add(includeSubfoldersCheckBox);
+        layout.Controls.Add(optionsPanel, 0, 3);
 
         filesGrid = new DataGridView
         {
@@ -92,30 +96,36 @@ partial class MainForm
         };
         filesGrid.ColumnHeadersDefaultCellStyle.BackColor = Color.FromArgb(226, 232, 240);
         filesGrid.ColumnHeadersDefaultCellStyle.ForeColor = ForeColor;
+        filesGrid.ColumnHeadersDefaultCellStyle.WrapMode = DataGridViewTriState.False;
         filesGrid.DefaultCellStyle.SelectionBackColor = Color.FromArgb(219, 234, 254);
         filesGrid.DefaultCellStyle.SelectionForeColor = ForeColor;
         filesGrid.AlternatingRowsDefaultCellStyle.BackColor = Color.FromArgb(248, 250, 252);
         filesGrid.RowTemplate.Height = 32;
+        filesGrid.DataBindingComplete += (_, _) => { filesGrid.ClearSelection(); filesGrid.CurrentCell = null; };
         filesGrid.Columns.Add(new DataGridViewTextBoxColumn
         {
-            DataPropertyName = nameof(FileItem.Name), HeaderText = "Dosya adı", FillWeight = 45
+            DataPropertyName = nameof(FileItem.Location), HeaderText = "Konum", FillWeight = 35, MinimumWidth = 120
         });
         filesGrid.Columns.Add(new DataGridViewTextBoxColumn
         {
-            DataPropertyName = nameof(FileItem.Extension), HeaderText = "Uzantı", FillWeight = 12
+            DataPropertyName = nameof(FileItem.Name), HeaderText = "Dosya adı", FillWeight = 45, MinimumWidth = 130
         });
         filesGrid.Columns.Add(new DataGridViewTextBoxColumn
         {
-            DataPropertyName = nameof(FileItem.DisplaySize), HeaderText = "Boyut", FillWeight = 16
+            DataPropertyName = nameof(FileItem.Extension), HeaderText = "Uzantı", FillWeight = 12, MinimumWidth = 90
+        });
+        filesGrid.Columns.Add(new DataGridViewTextBoxColumn
+        {
+            DataPropertyName = nameof(FileItem.DisplaySize), HeaderText = "Boyut", FillWeight = 16, MinimumWidth = 90
         });
         filesGrid.Columns.Add(new DataGridViewTextBoxColumn
         {
             DataPropertyName = nameof(FileItem.LastModified), HeaderText = "Son değiştirilme tarihi",
-            FillWeight = 27, DefaultCellStyle = new DataGridViewCellStyle { Format = "dd.MM.yyyy HH:mm" }
+            FillWeight = 27, MinimumWidth = 200, DefaultCellStyle = new DataGridViewCellStyle { Format = "dd.MM.yyyy HH:mm" }
         });
-        // Liste bu aşamada salt okunurdur; sütunlar sıralama vaat etmez.
+        filesGrid.ColumnHeaderMouseClick += FilesGrid_ColumnHeaderMouseClick;
         foreach (DataGridViewColumn column in filesGrid.Columns)
-            column.SortMode = DataGridViewColumnSortMode.NotSortable;
+            column.SortMode = DataGridViewColumnSortMode.Programmatic;
         layout.Controls.Add(filesGrid, 0, 4);
 
         statusLabel = new Label
@@ -125,7 +135,14 @@ partial class MainForm
             ForeColor = Color.FromArgb(71, 85, 105)
         };
         layout.Controls.Add(statusLabel, 0, 5);
-        Controls.Add(layout);
+        var tabs = new TabControl { Dock = DockStyle.Fill };
+        var filesTab = new TabPage("Dosyalar");
+        filesTab.Controls.Add(layout);
+        var rulesTab = new TabPage("Kurallar");
+        rulesTab.Controls.Add(new RulesControl(ruleRepository) { Dock = DockStyle.Fill });
+        tabs.TabPages.Add(filesTab);
+        tabs.TabPages.Add(rulesTab);
+        Controls.Add(tabs);
         ResumeLayout(false);
     }
 }

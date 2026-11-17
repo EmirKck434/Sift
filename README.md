@@ -1,61 +1,37 @@
-# Sift
+﻿# Sift
 
-Rule-based file organizer built with C# and Windows Forms
+C# ve Windows Forms ile geliştirilen, kurallara dayalı dosya düzenleme uygulaması.
+Mevcut sürüm dosyaları salt okunur listeler ve kuralları yönetir; dosya taşımaz,
+silmez veya yeniden adlandırmaz.
 
-## Teknoloji
+## Hızlı başlangıç
 
-- C#
-- .NET 10 SDK
-- Windows Forms (Windows)
-
-## Gelistirme ortami
-
-.NET 10 SDK, Git ve VS Code gereklidir. SDK secimi global.json ile yapilir.
+Windows ve .NET 10 SDK gereklidir. Repository kökünde:
 
 ```powershell
-dotnet --version
-code .
+dotnet build Sift.slnx --configuration Release
+dotnet run --project Sift/Sift.csproj --configuration Release --no-build
 ```
 
-## Aşama 1 — Klasör seçme ve dosya listeleme
+Visual Studio ile `Sift.slnx` açılarak Sift başlangıç projesi seçilebilir.
+Derleme öncesinde aynı çıktı klasöründen çalışan Sift uygulamasını kapatın.
 
-Windows üzerinde repository kökünde çalıştırın:
+## Test
 
 ```powershell
-dotnet build Sift.slnx
-dotnet run --project Sift/Sift.csproj
+dotnet run --project Sift.Tests/Sift.Tests.csproj --configuration Release --no-build
 ```
 
-Visual Studio ile `Sift.slnx` dosyasını açıp Sift projesini başlangıç projesi olarak çalıştırabilirsiniz.
+Önce yukarıdaki derlemeyi çalıştırın. Testler ek NuGet paketi gerektirmez;
+başarısızlıkta sıfırdan farklı çıkış kodu döndürür. `dotnet test` kullanılmaz.
 
-**Klasör seç…** düğmesi `FolderBrowserDialog` açar. Seçilen yol ekranda gösterilir;
-yalnızca bu klasördeki dosyalar ad, uzantı, KB/MB cinsinden boyut ve son değiştirilme
-tarihiyle listelenir. Alt klasörler taranmaz. Boş klasörler ve okuma hataları için
-anlaşılır mesajlar gösterilir. Dosyalarda hiçbir değişiklik yapılmaz.
+## Kullanım
 
-- `Sift/Forms/MainForm.cs`: klasör seçimi, arka planda listeleme ve kullanıcı mesajları.
-- `Sift/Forms/MainForm.Designer.cs`: pencere ve yeniden boyutlanabilen kontroller.
-- `Sift/Models/FileItem.cs`: tek dosyanın bilgileri ve boyutun görüntüleme biçimi.
-- `Sift/Services/FileListingService.cs`: dosya sisteminden salt okunur listeleme.
-- `Sift/Data/`: sonraki aşamalar için veri erişimi klasörü; henüz kayıt yapılmaz.
-- `Sift/Program.cs`: uygulamanın başlangıç noktası.
+**Dosyalar** sekmesinde klasör seçin; gizli/sistem dosyalarını ve alt klasör
+taramasını isteğe bağlı açın. **Kurallar** sekmesinde kural oluşturun, düzenleyin,
+silin veya aktif/pasif yapın. Sütun başlıklarıyla sıralayın; kurallara birden fazla
+kelime ve uzantı ekleyin. Aynı listedekiler OR, farklı koşullar AND mantığıyla değerlendirilir.
+Kurallar `%LocalAppData%\Sift\rules.json` altında saklanır.
 
-Elle kontrol: dosya içeren klasör seçin; boş klasör seçin; yalnızca alt klasör içeren
-klasörde dosya listelenmediğini doğrulayın; seçimi iptal edin; pencereyi yeniden
-boyutlandırın. Erişim izni olmayan bir klasör seçilebiliyorsa hata mesajını kontrol edin.
-
-Kurallar, önizleme, taşıma, geri alma ve JSON kaydı henüz uygulanmamıştır.
-
-## Ekip calismasi
-
-Ana branch `main` olarak kullanilir. Her gorev icin main uzerinden ayri bir branch acilir:
-
-```powershell
-git switch main
-git pull --ff-only
-git switch -c feature/gorev-adi
-# Degisiklikler commit edildikten sonra:
-git push -u origin feature/gorev-adi
-```
-
-Degisiklikler pull request ile main branch'ine birlestirilir. Henuz ekip daveti veya branch koruma kurali eklenmedi.
+- [Kullanım ve elle kontrol adımları](docs/kullanim.md)
+- [Sınıflar, teknik tercihler ve geliştirme](docs/gelistirme.md)

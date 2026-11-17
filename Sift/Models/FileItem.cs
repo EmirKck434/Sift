@@ -2,6 +2,8 @@ namespace Sift.Models;
 
 public sealed class FileItem
 {
+    public string FullPath { get; init; } = "";
+    public string Location => Path.GetDirectoryName(FullPath) ?? "";
     public required string Name { get; init; }
     public required string Extension { get; init; }
     public long SizeInBytes { get; init; }

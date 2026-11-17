@@ -1,15 +1,29 @@
 using System.Security;
 using Sift.Services;
+using Sift.Models;
+using Sift.Data;
 
 namespace Sift.Forms;
 
 public partial class MainForm : Form
 {
     private readonly FileListingService fileListingService = new();
+    private readonly FileSortingService fileSortingService = new();
+    private List<FileItem> currentFiles = [];
+    private FileSortColumn sortColumn = FileSortColumn.Name;
+    private bool sortDescending;
+    private CancellationTokenSource? scanCancellation;
+    private int scanVersion;
+    private readonly IRuleRepository ruleRepository;
 
-    public MainForm()
+    public MainForm() : this(new JsonRuleRepository()) { }
+
+    public MainForm(IRuleRepository ruleRepository)
     {
+        this.ruleRepository = ruleRepository;
         InitializeComponent();
+        FormClosed += (_, _) => scanCancellation?.Cancel();
+        Disposed += (_, _) => scanCancellation?.Cancel();
     }
 
     private async void SelectFolderButton_Click(object? sender, EventArgs e)
@@ -25,30 +39,40 @@ public partial class MainForm : Form
             return;
 
         folderPathTextBox.Text = dialog.SelectedPath;
+        await RefreshFilesAsync();
+    }
+
+    private async void ScanOptions_Changed(object? sender, EventArgs e) => await RefreshFilesAsync();
+
+    private async Task RefreshFilesAsync()
+    {
+        if (string.IsNullOrWhiteSpace(folderPathTextBox.Text)) return;
+        scanCancellation?.Cancel();
+        using var cancellation = new CancellationTokenSource();
+        scanCancellation = cancellation;
+        int version = ++scanVersion;
+        string path = folderPathTextBox.Text;
+        var options = new ScanOptions(showHiddenCheckBox.Checked, includeSubfoldersCheckBox.Checked);
         filesGrid.DataSource = null;
-        selectFolderButton.Enabled = false;
+        currentFiles = [];
         statusLabel.Text = "Dosyalar okunuyor…";
-        UseWaitCursor = true;
 
         try
         {
             // Dosya sistemi okuması UI iş parçacığını meşgul etmez.
-            var files = await Task.Run(() => fileListingService.GetFiles(dialog.SelectedPath));
-            if (IsDisposed || Disposing)
+            var result = await Task.Run(() => fileListingService.Scan(path, options, cancellation.Token));
+            if (IsDisposed || Disposing || version != scanVersion)
                 return;
 
-            filesGrid.DataSource = files;
-            statusLabel.Text = files.Count == 0
-                ? "Bu klasörde dosya bulunmuyor. Alt klasörler taranmaz."
-                : $"{files.Count:N0} dosya listelendi • Yalnızca doğrudan klasör içeriği";
-
-            if (files.Count == 0)
-                MessageBox.Show(this, "Seçilen klasörde dosya bulunmuyor. Alt klasörler taranmaz.",
-                    "Boş klasör", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            currentFiles = result.Files;
+            BindSortedFiles();
+            statusLabel.Text = $"Toplam {result.Files.Count:N0} dosya • Okunamadığı için atlanan: {result.SkippedItems:N0}"
+                + (result.Files.Count == 0 ? " • Seçeneklere uygun dosya bulunamadı." : "");
         }
+        catch (OperationCanceledException) { }
         catch (Exception ex) when (ex is UnauthorizedAccessException or IOException or SecurityException)
         {
-            if (IsDisposed || Disposing)
+            if (IsDisposed || Disposing || version != scanVersion)
                 return;
 
             statusLabel.Text = "Dosyalar listelenemedi. Başka bir klasör seçebilirsiniz.";
@@ -59,11 +83,43 @@ public partial class MainForm : Form
         }
         finally
         {
-            if (!IsDisposed && !Disposing)
-            {
-                selectFolderButton.Enabled = true;
-                UseWaitCursor = false;
-            }
+            if (version == scanVersion) scanCancellation = null;
+        }
+    }
+
+    private void FilesGrid_ColumnHeaderMouseClick(object? sender, DataGridViewCellMouseEventArgs e)
+    {
+        if (e.ColumnIndex < 0 || e.Button != MouseButtons.Left) return;
+        var selected = GetSortColumn(filesGrid.Columns[e.ColumnIndex]);
+        sortDescending = selected == sortColumn && !sortDescending;
+        sortColumn = selected;
+        BindSortedFiles();
+    }
+
+    private static FileSortColumn GetSortColumn(DataGridViewColumn column) => column.DataPropertyName switch
+    {
+        nameof(FileItem.Extension) => FileSortColumn.Extension,
+        nameof(FileItem.DisplaySize) => FileSortColumn.Size,
+        nameof(FileItem.LastModified) => FileSortColumn.LastModified,
+        nameof(FileItem.Location) => FileSortColumn.Location,
+        _ => FileSortColumn.Name
+    };
+
+    private void BindSortedFiles()
+    {
+        filesGrid.DataSource = fileSortingService.Sort(currentFiles, sortColumn, sortDescending);
+        filesGrid.ClearSelection();
+        filesGrid.CurrentCell = null;
+        foreach (DataGridViewColumn column in filesGrid.Columns)
+        {
+            // Başlık metni/hizası korunur; varsayılan küçük ok yerine metin oku kullanılır.
+            string title = column.HeaderText.TrimEnd(' ', '▲', '▼');
+            bool sorted = GetSortColumn(column) == sortColumn;
+            column.HeaderCell.SortGlyphDirection = SortOrder.None;
+            column.HeaderText = sorted ? $"{title}  {(sortDescending ? "▼" : "▲")}" : title;
+            column.HeaderCell.ToolTipText = sorted
+                ? $"{title}: {(sortDescending ? "azalan" : "artan")} sıralama. Yönü değiştirmek için tıklayın."
+                : $"{title} sütununa göre sıralamak için tıklayın.";
         }
     }
 }

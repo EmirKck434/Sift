@@ -1,3 +1,4 @@
 <Solution>
+  <Project Path="Sift.Tests/Sift.Tests.csproj" />
   <Project Path="Sift/Sift.csproj" />
 </Solution>

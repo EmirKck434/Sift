@@ -1,26 +1,55 @@
 using Sift.Models;
+using System.Security;
 
 namespace Sift.Services;
 
 public sealed class FileListingService
 {
-    public List<FileItem> GetFiles(string folderPath)
+    public ScanResult Scan(string folderPath, ScanOptions options, CancellationToken cancellationToken = default)
     {
         var files = new List<FileItem>();
 
-        // Yalnızca seçilen klasör okunur; alt klasörlere girilmez.
-        foreach (var path in Directory.EnumerateFiles(folderPath, "*", SearchOption.TopDirectoryOnly))
+        var pending = new Stack<string>();
+        pending.Push(folderPath);
+        int skipped = 0;
+        while (pending.TryPop(out var folder))
         {
-            var info = new FileInfo(path);
-            files.Add(new FileItem
+            cancellationToken.ThrowIfCancellationRequested();
+            try
             {
-                Name = info.Name,
-                Extension = info.Extension,
-                SizeInBytes = info.Length,
-                LastModified = info.LastWriteTime
-            });
+                foreach (var path in Directory.EnumerateFileSystemEntries(folder))
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    try
+                    {
+                        var attributes = File.GetAttributes(path);
+                        // Bağlantıları izlemeyerek döngüleri önleriz.
+                        if ((attributes & FileAttributes.ReparsePoint) != 0) continue;
+                        if (!options.ShowHidden && (attributes & (FileAttributes.Hidden | FileAttributes.System)) != 0) continue;
+                        if ((attributes & FileAttributes.Directory) != 0)
+                        {
+                            if (options.IncludeSubfolders) pending.Push(path);
+                            continue;
+                        }
+                        var info = new FileInfo(path);
+                        files.Add(new FileItem
+                        {
+                            FullPath = info.FullName, Name = info.Name, Extension = info.Extension,
+                            SizeInBytes = info.Length, LastModified = info.LastWriteTime
+                        });
+                    }
+                    catch (Exception ex) when (IsReadError(ex)) { skipped++; }
+                }
+            }
+            catch (Exception ex) when (IsReadError(ex))
+            {
+                if (folder == folderPath) throw;
+                skipped++;
+            }
         }
-
-        return files.OrderBy(file => file.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+        cancellationToken.ThrowIfCancellationRequested();
+        return new ScanResult(files.OrderBy(file => file.Name, StringComparer.CurrentCultureIgnoreCase).ToList(), skipped);
     }
+
+    private static bool IsReadError(Exception ex) => ex is IOException or UnauthorizedAccessException or SecurityException;
 }
