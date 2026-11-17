@@ -14,7 +14,7 @@ public sealed class RuleValueListControl : UserControl
     };
     private readonly Label errorLabel = new()
     {
-        ForeColor = Color.Firebrick,
+        ForeColor = EspressoTheme.Error,
         Margin = Padding.Empty, Visible = false
     };
     private readonly TableLayoutPanel entry = new()
@@ -35,7 +35,7 @@ public sealed class RuleValueListControl : UserControl
         input.PlaceholderText = extensions ? "pdf veya .pdf" : "Örnek: lecture";
         input.AccessibleName = extensions ? "Eklenecek uzantı" : "Eklenecek anahtar kelime";
         input.Margin = new Padding(0, 3, 6, 3);
-        var add = new Button { Text = "Ekle", AutoSize = true, Dock = DockStyle.Top, Margin = Padding.Empty };
+        var add = new EspressoButton { Text = "Ekle", AutoSize = true, Dock = DockStyle.Top, Margin = Padding.Empty };
         add.Click += (_, _) => AddInput();
         input.KeyDown += (_, e) =>
         {
@@ -47,6 +47,8 @@ public sealed class RuleValueListControl : UserControl
         entry.Controls.Add(add, 1, 0);
         Controls.AddRange([entry, chips, errorLabel]);
         errorLabel.TextChanged += (_, _) => PerformLayout();
+        EspressoTheme.Apply(this);
+        errorLabel.ForeColor = EspressoTheme.Error;
         PerformLayout();
     }
 
@@ -103,14 +105,14 @@ public sealed class RuleValueListControl : UserControl
         }
         if (error is not null) return false;
         values.Add(value);
-        var chip = new Button
+        var chip = new EspressoButton
         {
-            Text = value + "  ×", AutoSize = true, BackColor = Color.FromArgb(219, 234, 254),
+            Text = value + "  ×", AutoSize = true,
             FlatStyle = FlatStyle.Flat, AccessibleName = value + " değerini kaldır",
             AutoEllipsis = true, MaximumSize = new Size(Math.Max(1, ClientSize.Width), 0),
             Margin = new Padding(0, 5, 5, 0)
         };
-        chip.FlatAppearance.BorderSize = 0;
+        EspressoTheme.StyleButton(chip);
         chip.Click += (_, _) =>
         {
             values.Remove(value);

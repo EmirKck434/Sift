@@ -38,7 +38,7 @@ public sealed class RuleEditorForm : Form
         MinimumSize = new Size(660, 420);
         StartPosition = FormStartPosition.CenterParent;
         Font = new Font("Segoe UI", 10F);
-        BackColor = Color.FromArgb(245, 247, 250);
+        BackColor = EspressoTheme.Background;
         AutoScaleMode = AutoScaleMode.Font;
         MinimizeBox = false;
         MaximizeBox = false;
@@ -71,15 +71,16 @@ public sealed class RuleEditorForm : Form
         sizeBox.ValueChanged += (_, _) => sizeEdited = true;
         unitBox.SelectedIndexChanged += (_, _) => sizeEdited = true;
 
-        var shell = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2 };
+        var shell = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(20), ColumnCount = 1, RowCount = 3 };
         shell.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        shell.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         shell.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         shell.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        var viewport = new Panel { Dock = DockStyle.Fill, AutoScroll = true, Margin = Padding.Empty };
+        var viewport = new EspressoCard { Dock = DockStyle.Fill, AutoScroll = true, Margin = Padding.Empty };
         var layout = new TableLayoutPanel
         {
             Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            Padding = new Padding(20, 16, 20, 6), ColumnCount = 2, RowCount = 9
+            Padding = new Padding(0, 0, 0, 6), ColumnCount = 2, RowCount = 9
         };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 205));
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -96,7 +97,7 @@ public sealed class RuleEditorForm : Form
         targetPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         targetPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 75));
         targetBox.Margin = new Padding(0, 3, 6, 3);
-        var browse = new Button { Text = "Seç…", AutoSize = true, Dock = DockStyle.Top, Margin = Padding.Empty };
+        var browse = new EspressoButton { Text = "Seç…", AutoSize = true, Dock = DockStyle.Top, Margin = Padding.Empty };
         browse.Click += (_, _) =>
         {
             using var dialog = new FolderBrowserDialog { ShowNewFolderButton = false, Description = "Kuralın hedef klasörünü seçin" };
@@ -107,7 +108,7 @@ public sealed class RuleEditorForm : Form
         var targetHint = new Label
         {
             Text = "Tam yolu yazın veya Seç düğmesini kullanın. Eksik klasör yalnızca onaylı taşımada oluşturulur.",
-            AutoSize = true, Dock = DockStyle.Top, ForeColor = Color.FromArgb(100, 107, 115),
+            AutoSize = true, Dock = DockStyle.Top, ForeColor = EspressoTheme.Muted,
             Margin = new Padding(0, 3, 0, 0)
         };
         targetPanel.Controls.Add(targetHint, 0, 1);
@@ -136,7 +137,7 @@ public sealed class RuleEditorForm : Form
         var help = new Label
         {
             Text = "Her listede herhangi bir değerin eşleşmesi yeterlidir. Seçili farklı koşulların tamamı sağlanmalıdır. Örnek: (lecture veya ders) ve (.pdf veya .pptx). Etikete tıklayarak kaldırabilirsiniz.",
-            Dock = DockStyle.Top, AutoSize = true, ForeColor = Color.FromArgb(100, 107, 115),
+            Dock = DockStyle.Top, AutoSize = true, ForeColor = EspressoTheme.Muted,
             Margin = new Padding(0, 4, 0, 12)
         };
         layout.Controls.Add(help, 0, 6);
@@ -147,19 +148,26 @@ public sealed class RuleEditorForm : Form
         {
             Dock = DockStyle.Fill, AutoSize = true, FlowDirection = FlowDirection.RightToLeft,
             WrapContents = false, Padding = new Padding(16, 8, 16, 12), Margin = Padding.Empty,
-            BackColor = Color.FromArgb(235, 238, 242)
+            BackColor = EspressoTheme.Background
         };
-        var save = new Button { Text = "Kaydet", AutoSize = true };
-        var cancel = new Button { Text = "Vazgeç", DialogResult = DialogResult.Cancel, AutoSize = true };
+        var save = new EspressoButton { Text = "Kaydet", AutoSize = true };
+        var cancel = new EspressoButton { Text = "Vazgeç", DialogResult = DialogResult.Cancel, AutoSize = true };
         save.Click += Save_Click;
         buttons.Controls.AddRange([save, cancel]);
         // Butonlar kaydırılan içerikten ayrıdır; kısa pencerede de erişilebilir kalır.
         viewport.Controls.Add(layout);
-        shell.Controls.Add(viewport, 0, 0);
-        shell.Controls.Add(buttons, 0, 1);
+        shell.Controls.Add(EspressoLayout.Header(Text, "Koşulları ve hedef klasörü belirle."), 0, 0);
+        shell.Controls.Add(viewport, 0, 1);
+        shell.Controls.Add(buttons, 0, 2);
         AcceptButton = save;
         CancelButton = cancel;
         Controls.Add(shell);
+        EspressoTheme.Apply(this);
+        EspressoTheme.StyleButton(save, primary: true);
+        buttons.BackColor = EspressoTheme.Background;
+        targetHint.ForeColor = help.ForeColor = EspressoTheme.Muted;
+        helpToolTip.BackColor = EspressoTheme.Surface;
+        helpToolTip.ForeColor = EspressoTheme.Text;
     }
 
     private Control WithHelp(Control label, string explanation)

@@ -61,7 +61,7 @@ internal static partial class Program
         older.GetAwaiter().GetResult();
         Check(!concurrent.IsStale && ((List<PreviewItem>)Field<DataGridView>(concurrent, "grid").DataSource!).Count == 2, "Old in-flight preview cannot overwrite new result");
 
-        var tabs = (TabControl)form.Controls[0];
+        var tabs = Descendants(form).OfType<TabControl>().Single(t => t.TabPages.Cast<TabPage>().Any(p => p.Text == "Dosyalar"));
         Check(tabs.TabPages.Cast<TabPage>().Any(p => p.Text == "Önizleme"), "Main window includes preview tab");
         Field<TextBox>(form, "folderPathTextBox").Text = source;
         generation = (Task)Invoke(preview, "GeneratePreviewAsync")!;
@@ -266,7 +266,7 @@ internal static partial class Program
 
         using var form = new MainForm(repository);
         form.CreateControl();
-        var tabs = (TabControl)form.Controls[0];
+        var tabs = Descendants(form).OfType<TabControl>().Single(t => t.TabPages.Cast<TabPage>().Any(p => p.Text == "Dosyalar"));
         tabs.SelectedIndex = 2;
         var mainPreview = Field<PreviewControl>(form, "previewControl");
         var movingProperty = typeof(PreviewControl).GetProperty(nameof(PreviewControl.IsMoving))!;

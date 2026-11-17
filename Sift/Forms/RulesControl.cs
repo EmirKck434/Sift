@@ -28,21 +28,28 @@ public sealed class RulesControl : UserControl
     {
         this.repository = repository;
         Font = new Font("Segoe UI", 10F);
-        BackColor = Color.FromArgb(245, 247, 250);
-        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(24), ColumnCount = 1, RowCount = 4 };
-        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 45));
+        BackColor = EspressoTheme.Background;
+        var shell = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(24), ColumnCount = 1, RowCount = 2 };
+        shell.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        shell.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        shell.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        shell.Controls.Add(EspressoLayout.Header("Kurallar", "Dosyaların için koşullar oluştur, önceliklerini düzenle."), 0, 0);
+        var card = new EspressoCard { Dock = DockStyle.Fill, Margin = Padding.Empty };
+        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4 };
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 55));
-        layout.Controls.Add(new Label { Text = "Kurallar • En üstteki aktif kural en yüksek önceliğe sahiptir", Dock = DockStyle.Fill }, 0, 0);
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        layout.Controls.Add(new Label { Text = "Kurallar • En üstteki aktif kural en yüksek önceliğe sahiptir", Dock = DockStyle.Fill, AutoSize = true, Margin = new Padding(0, 0, 0, 16) }, 0, 0);
         var toolbar = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, Padding = new Padding(0, 0, 0, 10) };
-        addButton = new Button { Text = "Yeni kural", AutoSize = true };
-        editButton = new Button { Text = "Düzenle", AutoSize = true };
-        deleteButton = new Button { Text = "Sil", AutoSize = true };
-        toggleButton = new Button { Text = "Aktif / Pasif", AutoSize = true };
-        moveUpButton = new Button { Text = "Yukarı ▲", AutoSize = true };
-        moveDownButton = new Button { Text = "Aşağı ▼", AutoSize = true };
-        var reload = new Button { Text = "Yeniden yükle", AutoSize = true };
+        addButton = new EspressoButton { Text = "Yeni kural", AutoSize = true };
+        editButton = new EspressoButton { Text = "Düzenle", AutoSize = true };
+        deleteButton = new EspressoButton { Text = "Sil", AutoSize = true };
+        toggleButton = new EspressoButton { Text = "Aktif / Pasif", AutoSize = true };
+        moveUpButton = new EspressoButton { Text = "Yukarı ▲", AutoSize = true };
+        moveDownButton = new EspressoButton { Text = "Aşağı ▼", AutoSize = true };
+        var reload = new EspressoButton { Text = "Yeniden yükle", AutoSize = true };
         toolbar.Controls.AddRange([addButton, editButton, deleteButton, toggleButton, moveUpButton, moveDownButton, reload]);
         layout.Controls.Add(toolbar, 0, 1);
         grid = new DataGridView
@@ -51,7 +58,7 @@ public sealed class RulesControl : UserControl
             AllowUserToAddRows = false, AllowUserToDeleteRows = false, RowHeadersVisible = false,
             MultiSelect = false, SelectionMode = DataGridViewSelectionMode.FullRowSelect,
             AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill,
-            BackgroundColor = Color.White, BorderStyle = BorderStyle.None
+            BorderStyle = BorderStyle.None
         };
         grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Öncelik", FillWeight = 12, Name = "Priority", ReadOnly = true });
         grid.CellFormatting += (_, e) =>
@@ -66,9 +73,11 @@ public sealed class RulesControl : UserControl
         grid.DataBindingComplete += (_, _) => RestoreSelection();
         grid.CellDoubleClick += (_, e) => { if (e.RowIndex >= 0) EditRule(); };
         layout.Controls.Add(grid, 0, 2);
-        status = new Label { Dock = DockStyle.Fill, AutoEllipsis = true };
+        status = new Label { Dock = DockStyle.Fill, AutoSize = true, Margin = new Padding(0, 12, 0, 0) };
         layout.Controls.Add(status, 0, 3);
-        Controls.Add(layout);
+        card.Controls.Add(layout);
+        shell.Controls.Add(card, 0, 1);
+        Controls.Add(shell);
         addButton.Click += (_, _) => EditRule(true);
         editButton.Click += (_, _) => EditRule();
         deleteButton.Click += (_, _) => DeleteRule();
@@ -78,6 +87,9 @@ public sealed class RulesControl : UserControl
         reload.Click += (_, _) => LoadRules();
         Load += (_, _) => LoadRules();
         UpdateButtons();
+        EspressoTheme.Apply(this);
+        EspressoTheme.StyleButton(addButton, primary: true);
+        status.ForeColor = EspressoTheme.Muted;
     }
 
     private OrganizationRule? SelectedRule => grid.CurrentRow?.DataBoundItem as OrganizationRule;

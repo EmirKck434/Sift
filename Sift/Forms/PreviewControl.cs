@@ -18,7 +18,7 @@ public sealed class PreviewControl : UserControl
     private readonly DataGridView resultGrid;
     private readonly Label resultLabel;
     private readonly TextBox resultDetails;
-    private readonly TabControl resultTabs;
+    private readonly EspressoTabControl resultTabs;
     private readonly TabPage moveResultsTab;
     private string resultSortProperty = nameof(PreviewItem.FileName);
     private bool resultSortDescending;
@@ -48,30 +48,30 @@ public sealed class PreviewControl : UserControl
         this.moveService = moveService ?? new FileMoveService();
         this.confirmMove = confirmMove ?? (message => MessageBox.Show(this, message, "Dosyaları taşımayı onayla",
             MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) == DialogResult.Yes);
-        BackColor = Color.FromArgb(245, 247, 250);
+        BackColor = EspressoTheme.Background;
         var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(24), ColumnCount = 1, RowCount = 5 };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         sourceLabel = new Label { Text = "Kaynak: Dosyalar sekmesinden bir klasör seçin.", AutoSize = true, Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 12) };
-        generateButton = new Button
+        generateButton = new EspressoButton
         {
-            Text = "Önizlemeyi oluştur", AutoSize = true, BackColor = Color.FromArgb(37, 99, 235),
-            ForeColor = Color.White, FlatStyle = FlatStyle.Flat, Margin = new Padding(0, 0, 0, 12)
+            Text = "Önizlemeyi oluştur", AutoSize = true,
+            FlatStyle = FlatStyle.Flat, Margin = new Padding(0, 0, 0, 12)
         };
         generateButton.FlatAppearance.BorderSize = 0;
         generateButton.Click += async (_, _) => await GeneratePreviewAsync();
-        moveButton = new Button
+        moveButton = new EspressoButton
         {
             Text = "Dosyaları taşı", AutoSize = true, Enabled = false,
             Margin = new Padding(10, 0, 0, 12)
         };
         moveButton.Click += async (_, _) => await MoveFilesAsync();
         var actions = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, Margin = Padding.Empty };
-        stopButton = new Button { Text = "Kalanları durdur", AutoSize = true, Enabled = false, Margin = new Padding(10, 0, 0, 12) };
+        stopButton = new EspressoButton { Text = "Kalanları durdur", AutoSize = true, Enabled = false, Margin = new Padding(10, 0, 0, 12) };
         actions.Controls.AddRange([generateButton, moveButton, stopButton]);
         stateLabel = new Label
         {
@@ -90,16 +90,12 @@ public sealed class PreviewControl : UserControl
             AllowUserToAddRows = false, AllowUserToDeleteRows = false, AllowUserToResizeRows = false,
             AllowUserToResizeColumns = true, RowHeadersVisible = false,
             MultiSelect = false, SelectionMode = DataGridViewSelectionMode.FullRowSelect,
-            BackgroundColor = Color.White, BorderStyle = BorderStyle.None,
+            BorderStyle = BorderStyle.None,
             AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.None,
             EnableHeadersVisualStyles = false, ColumnHeadersHeight = 38,
             AccessibleName = "Salt okunur kural önizlemesi"
         };
-        grid.ColumnHeadersDefaultCellStyle.BackColor = Color.FromArgb(226, 232, 240);
         grid.ColumnHeadersDefaultCellStyle.WrapMode = DataGridViewTriState.False;
-        grid.DefaultCellStyle.SelectionBackColor = Color.FromArgb(219, 234, 254);
-        grid.DefaultCellStyle.SelectionForeColor = Color.FromArgb(30, 41, 59);
-        grid.AlternatingRowsDefaultCellStyle.BackColor = Color.FromArgb(248, 250, 252);
         grid.RowTemplate.Height = 32;
         AddColumn(nameof(PreviewItem.FileName), "Dosya adı", 170);
         AddColumn(nameof(PreviewItem.CurrentLocation), "Mevcut konum", 240);
@@ -111,17 +107,23 @@ public sealed class PreviewControl : UserControl
         grid.CellFormatting += (_, e) =>
         {
             if (e.RowIndex < 0 || grid.Rows[e.RowIndex].DataBoundItem is not PreviewItem item) return;
-            if (item.Status == PreviewStatus.Conflict) e.CellStyle!.ForeColor = Color.FromArgb(155, 45, 35);
+            if (item.Status == PreviewStatus.Conflict) e.CellStyle!.ForeColor = EspressoTheme.Error;
         };
         summaryLabel = new Label { AutoSize = true, Dock = DockStyle.Fill, Margin = new Padding(0, 12, 0, 0), Text = "Henüz sonuç yok." };
-        layout.Controls.Add(sourceLabel, 0, 0);
-        layout.Controls.Add(actions, 0, 1);
-        layout.Controls.Add(stateLabel, 0, 2);
+        layout.Controls.Add(EspressoLayout.Header("Önizleme", "Planı incele. Dosyalar yalnızca açık onayınla taşınır."), 0, 0);
+        var actionCard = new EspressoCard { Dock = DockStyle.Top, AutoSize = true };
+        var actionLayout = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 1, RowCount = 2 };
+        actionLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        actionLayout.Controls.Add(sourceLabel, 0, 0);
+        actionLayout.Controls.Add(actions, 0, 1);
+        actionCard.Controls.Add(actionLayout);
+        layout.Controls.Add(actionCard, 0, 1);
+        layout.Controls.Add(stateLabel, 0, 3);
         resultGrid = new DataGridView
         {
             Dock = DockStyle.Fill, AutoGenerateColumns = false, ReadOnly = true,
             AllowUserToAddRows = false, AllowUserToDeleteRows = false, AllowUserToResizeRows = false,
-            AllowUserToResizeColumns = true, RowHeadersVisible = false, BackgroundColor = Color.White,
+            AllowUserToResizeColumns = true, RowHeadersVisible = false,
             MultiSelect = false, SelectionMode = DataGridViewSelectionMode.FullRowSelect,
             AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.None,
             AccessibleName = "Son tamamlanan taşımanın sonuçları"
@@ -158,15 +160,20 @@ public sealed class PreviewControl : UserControl
         resultLayout.Controls.Add(resultLabel, 0, 0);
         resultLayout.Controls.Add(resultGrid, 0, 1);
         resultLayout.Controls.Add(resultDetails, 0, 2);
-        resultTabs = new TabControl { Dock = DockStyle.Fill };
+        resultTabs = new EspressoTabControl { Dock = DockStyle.Fill };
         var planTab = new TabPage("Önizleme planı");
         planTab.Controls.Add(grid);
         moveResultsTab = new TabPage("Son taşıma sonuçları");
         moveResultsTab.Controls.Add(resultLayout);
         resultTabs.TabPages.AddRange([planTab, moveResultsTab]);
-        layout.Controls.Add(resultTabs, 0, 3);
+        var tableCard = new EspressoCard { Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 14) };
+        tableCard.Controls.Add(resultTabs.CreateHost());
+        layout.Controls.Add(tableCard, 0, 2);
         layout.Controls.Add(summaryLabel, 0, 4);
         Controls.Add(layout);
+        EspressoTheme.Apply(this);
+        EspressoTheme.StyleButton(moveButton, primary: true);
+        sourceLabel.ForeColor = summaryLabel.ForeColor = EspressoTheme.Muted;
     }
 
     private void AddColumn(string property, string title, int width) => grid.Columns.Add(new DataGridViewTextBoxColumn
@@ -196,7 +203,7 @@ public sealed class PreviewControl : UserControl
         grid.DataSource = null;
         summaryLabel.Text = "Güncel sonuç yok.";
         stateLabel.Text = "Önizleme güncel değil. " + reason + " Önizlemeyi yeniden oluşturun.";
-        stateLabel.ForeColor = Color.FromArgb(130, 80, 20);
+        stateLabel.ForeColor = EspressoTheme.Warning;
         UpdateActionState();
     }
 
@@ -243,7 +250,7 @@ public sealed class PreviewControl : UserControl
             stateLabel.Text = ex is JsonException
                 ? "Kurallar okunamadı: JSON bozuk veya geçersiz. Kurallar sekmesinden kontrol edin."
                 : "Önizleme oluşturulamadı. Kaynak klasörü, kuralları ve erişim izinlerini kontrol edin. " + ex.Message;
-            stateLabel.ForeColor = Color.FromArgb(155, 45, 35);
+            stateLabel.ForeColor = EspressoTheme.Error;
         }
         finally { if (ReferenceEquals(previewCancellation, cancellation)) previewCancellation = null; }
     }
@@ -399,7 +406,7 @@ public sealed class PreviewControl : UserControl
                 stateLabel.Text = result.WasCancelled
                     ? "Durdurma tamamlandı. Gerçek işlem sonuçlarını kontrol edin; taşınan dosyalar geri alınmadı."
                     : "Taşıma tamamlandı. Sonuçlar ayrı sekmede; yeni taşıma için yeniden önizleme oluşturun.";
-                stateLabel.ForeColor = result.FailedCount > 0 ? Color.FromArgb(155, 45, 35) : ForeColor;
+                stateLabel.ForeColor = result.FailedCount > 0 ? EspressoTheme.Error : ForeColor;
                 summaryLabel.Text = counts;
             }
             else moveResultsTab.Text = "Son taşıma sonuçları (önceki plan)";
@@ -413,7 +420,7 @@ public sealed class PreviewControl : UserControl
             {
                 InvalidatePreview("Taşıma hazırlığı veya sonuç işlemesi tamamlanamadı.");
                 stateLabel.Text = message;
-                stateLabel.ForeColor = Color.FromArgb(155, 45, 35);
+                stateLabel.ForeColor = EspressoTheme.Error;
             }
             if (started)
             {

@@ -11,7 +11,7 @@ public sealed class HelpIcon : Label
         AutoSize = false;
         Size = new Size(18, 18);
         BackColor = Color.Transparent;
-        ForeColor = Color.FromArgb(100, 107, 115);
+        ForeColor = EspressoTheme.Muted;
         Cursor = Cursors.Help;
         Margin = new Padding(6, 4, 0, 0);
     }
@@ -20,8 +20,8 @@ public sealed class HelpIcon : Label
     {
         e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
         var circle = new Rectangle(1, 1, Width - 3, Height - 3);
-        using var background = new SolidBrush(Color.FromArgb(245, 246, 247));
-        using var border = new Pen(Color.FromArgb(175, 180, 186));
+        using var background = new SolidBrush(EspressoTheme.Surface);
+        using var border = new Pen(EspressoTheme.Border);
         e.Graphics.FillEllipse(background, circle);
         e.Graphics.DrawEllipse(border, circle);
         TextRenderer.DrawText(e.Graphics, Text, Font, ClientRectangle, ForeColor,
