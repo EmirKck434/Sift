@@ -16,7 +16,10 @@ public sealed class RulesControl : UserControl
     private readonly Button editButton;
     private readonly Button deleteButton;
     private readonly Button toggleButton;
+    private readonly Button moveUpButton;
+    private readonly Button moveDownButton;
     private bool loaded;
+    public event EventHandler? RulesChanged;
 
     public RulesControl() : this(new JsonRuleRepository()) { }
 
@@ -27,17 +30,19 @@ public sealed class RulesControl : UserControl
         BackColor = Color.FromArgb(245, 247, 250);
         var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(24), ColumnCount = 1, RowCount = 4 };
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 45));
-        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 48));
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 55));
-        layout.Controls.Add(new Label { Text = "Kurallar • Aktif koşullar AND mantığıyla değerlendirilir", Dock = DockStyle.Fill }, 0, 0);
-        var toolbar = new FlowLayoutPanel { Dock = DockStyle.Fill };
+        layout.Controls.Add(new Label { Text = "Kurallar • En üstteki aktif kural en yüksek önceliğe sahiptir", Dock = DockStyle.Fill }, 0, 0);
+        var toolbar = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, Padding = new Padding(0, 0, 0, 10) };
         addButton = new Button { Text = "Yeni kural", AutoSize = true };
         editButton = new Button { Text = "Düzenle", AutoSize = true };
         deleteButton = new Button { Text = "Sil", AutoSize = true };
         toggleButton = new Button { Text = "Aktif / Pasif", AutoSize = true };
+        moveUpButton = new Button { Text = "Yukarı ▲", AutoSize = true };
+        moveDownButton = new Button { Text = "Aşağı ▼", AutoSize = true };
         var reload = new Button { Text = "Yeniden yükle", AutoSize = true };
-        toolbar.Controls.AddRange([addButton, editButton, deleteButton, toggleButton, reload]);
+        toolbar.Controls.AddRange([addButton, editButton, deleteButton, toggleButton, moveUpButton, moveDownButton, reload]);
         layout.Controls.Add(toolbar, 0, 1);
         grid = new DataGridView
         {
@@ -46,6 +51,11 @@ public sealed class RulesControl : UserControl
             MultiSelect = false, SelectionMode = DataGridViewSelectionMode.FullRowSelect,
             AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill,
             BackgroundColor = Color.White, BorderStyle = BorderStyle.None
+        };
+        grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Öncelik", FillWeight = 12, Name = "Priority", ReadOnly = true });
+        grid.CellFormatting += (_, e) =>
+        {
+            if (e.ColumnIndex == 0 && e.RowIndex >= 0) e.Value = e.RowIndex + 1;
         };
         grid.Columns.Add(new DataGridViewCheckBoxColumn { DataPropertyName = nameof(OrganizationRule.IsActive), HeaderText = "Aktif", FillWeight = 15 });
         grid.Columns.Add(new DataGridViewTextBoxColumn { DataPropertyName = nameof(OrganizationRule.Name), HeaderText = "Kural adı", FillWeight = 35 });
@@ -61,6 +71,8 @@ public sealed class RulesControl : UserControl
         editButton.Click += (_, _) => EditRule();
         deleteButton.Click += (_, _) => DeleteRule();
         toggleButton.Click += (_, _) => ToggleRule();
+        moveUpButton.Click += (_, _) => MoveRule(-1);
+        moveDownButton.Click += (_, _) => MoveRule(1);
         reload.Click += (_, _) => LoadRules();
         Load += (_, _) => LoadRules();
         UpdateButtons();
@@ -72,6 +84,9 @@ public sealed class RulesControl : UserControl
     {
         addButton.Enabled = loaded;
         editButton.Enabled = deleteButton.Enabled = toggleButton.Enabled = loaded && SelectedRule is not null;
+        int index = SelectedRule is { } selected ? rules.FindIndex(r => r.Id == selected.Id) : -1;
+        moveUpButton.Enabled = loaded && index > 0;
+        moveDownButton.Enabled = loaded && index >= 0 && index < rules.Count - 1;
     }
 
     private void LoadRules()
@@ -89,6 +104,7 @@ public sealed class RulesControl : UserControl
             ShowStorageError(ex);
         }
         UpdateButtons();
+        RulesChanged?.Invoke(this, EventArgs.Empty);
     }
 
     private void EditRule(bool create = false)
@@ -126,8 +142,28 @@ public sealed class RulesControl : UserControl
             repository.Save(next);
             rules = next;
             RefreshGrid();
+            RulesChanged?.Invoke(this, EventArgs.Empty);
         }
         catch (Exception ex) when (IsStorageError(ex)) { ShowStorageError(ex); }
+    }
+
+    private void MoveRule(int offset)
+    {
+        if (!loaded || SelectedRule is not { } selected) return;
+        int index = rules.FindIndex(r => r.Id == selected.Id);
+        int destination = index + offset;
+        if (index < 0 || destination < 0 || destination >= rules.Count) return;
+        var next = rules.ToList();
+        (next[index], next[destination]) = (next[destination], next[index]);
+        SaveRules(next);
+        // Kaydetme başarısızsa da önceki seçimi korur.
+        foreach (DataGridViewRow row in grid.Rows)
+            if (row.DataBoundItem is OrganizationRule rule && rule.Id == selected.Id)
+            {
+                grid.CurrentCell = row.Cells[2];
+                row.Selected = true;
+                break;
+            }
     }
 
     private void RefreshGrid()

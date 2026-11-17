@@ -11,6 +11,11 @@ public static class RuleValidation
         if (string.IsNullOrWhiteSpace(rule.TargetFolder) || !Path.IsPathFullyQualified(rule.TargetFolder)
             || rule.TargetFolder.IndexOfAny(Path.GetInvalidPathChars()) >= 0)
             return "Geçerli bir tam hedef klasör yolu seçin.";
+        return GetConditionsError(rule);
+    }
+
+    public static string? GetConditionsError(OrganizationRule rule)
+    {
         if (rule.NameContains is not null && string.IsNullOrWhiteSpace(rule.NameContains)) return "Aranacak kelimeyi girin.";
         if (rule.Keywords is null || rule.Extensions is null) return "Koşul listeleri geçersiz.";
         if (rule.Keywords.Any(string.IsNullOrWhiteSpace)) return "Boş anahtar kelime kullanılamaz.";

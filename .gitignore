@@ -95,6 +95,9 @@ ScaffoldingReadMe.txt
 StyleCopReport.xml
 
 # Files built by Visual Studio
+# Compiled binaries, including outputs outside bin/obj
+*.[Dd][Ll][Ll]
+*.[Ee][Xx][Ee]
 *_i.c
 *_p.c
 *_h.h

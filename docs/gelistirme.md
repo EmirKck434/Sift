@@ -10,16 +10,22 @@
 | `Forms/RuleEditorForm.cs` | Kural oluşturma ve düzenleme penceresi |
 | `Forms/RuleValueListControl.cs` | Tek tek değer ekleme/kaldırma ve etiket gösterimi |
 | `Forms/RulesControl.cs` | Kural listesi ve kayıt işlemleri |
+| `Forms/PreviewControl.cs` | Asenkron önizleme, sayaçlar, sıralama ve güncellik durumu |
 | `Models/FileItem.cs` | Dosya bilgileri ve görüntüleme boyutu |
 | `Models/ScanOptions.cs` | Tarama seçenekleri ve sonucu |
 | `Models/OrganizationRule.cs` | Kural verileri ve karşılaştırma türleri |
+| `Models/PreviewItem.cs` | Plan satırı, durum ve özet sonucu |
 | `Services/FileListingService.cs` | Dosya sisteminden salt okunur tarama |
 | `Services/FileSortingService.cs` | Metin, bayt ve DateTime değerlerine göre sıralama |
 | `Services/RuleValues.cs` | Çoklu değer normalizasyonu ve eski alanların listelere dönüşümü |
 | `Services/RuleMatchingService.cs` | UI'dan bağımsız AND eşleştirmesi |
 | `Services/RuleValidation.cs` | Kural doğrulaması |
+| `Services/PreviewService.cs` | İlk aktif eşleşme, salt okunur plan ve çakışma kontrolü |
+| `Services/PreviewPathService.cs` | Tam yol normalizasyonu ve bağlantı/üst klasör kontrolleri |
 | `Data/IRuleRepository.cs` | Kural yükleme/kaydetme sözleşmesi |
 | `Data/JsonRuleRepository.cs` | JSON okuma ve kayıt |
+| `Data/IJsonFileStore.cs` | JSON I/O adımlarının sözleşmesi |
+| `Data/JsonFileStore.cs` | Üretimde yeni geçici dosya yazma ve JSON girdisini değiştirme |
 
 `Program.cs` dışındaki uygulama yolları `Sift/` klasörüne göredir.
 
@@ -53,9 +59,20 @@
   Eski `NameContains` ve `Extension` alanları okunur, listelerle birleştirilir ve
   yinelenen değerler temizlenir. Yeni kayıtta `Keywords`/`Extensions` yazılır;
   okuma sırasında diskteki dosya değiştirilmez.
+  Testlerde `IJsonFileStore` enjekte edilir; her gerçek I/O adımı test köküyle
+  sınırlandırılır. Geçici dosya yalnızca `CreateNew` ile oluşturulur; çakışan
+  mevcut dosyaya yazılmaz ve bu dosya temizlik sırasında silinmez.
 - **Veri erişimi:** küçük `IRuleRepository` arayüzü JSON bağımlılığını UI'dan ayırır;
   MySQL desteği ayrı bir uygulama olarak eklenebilir. Ek UI framework'ü veya NuGet
   paketi kullanılmaz.
+- **Önizleme:** JSON dizi sırası kural önceliğidir. İlk eşleşen aktif kural seçilir;
+  hedef hatasında düşük öncelikli kurala düşülmez. Önizleme servisi yazma/taşıma
+  yordamı içermez. `MatchesConditions`, hedef doğrulamasından ayrı tutulur; geçersiz
+  hedefin satırda açıklanmasını sağlar. Normal kural CRUD doğrulaması korunur.
+  Satırlar kaynak/hedef tam yollarını ve kural kimliğini taşır; yürütülebilir taşıma
+  komutu değildir. Yeni bir taşıma katmanı işlem anında yeniden doğrulama yapmalıdır.
+  Yol karşılaştırması mantıksaldır; fiziksel dosya kimliği/hard link çözümlemesi veya
+  dosya sistemi kilidi sağlamaz. İzin/yazılabilirlik ve disk alanı garantisi vermez.
 
 ## Otomatik testler
 
@@ -66,11 +83,13 @@ seçenekleri, erişim hataları, iptal ve eski sonuçların engellenmesini denet
 Ayrıca çoklu OR/AND eşleştirmesi, eski/yeni JSON dönüşümü, etiket ekleme/kaldırma,
 yardım metinleri ve yenileme sonrasında sütun sıralaması kontrol edilir.
 
-Test verileri yalnızca `Sift.Tests/bin/` altında oluşturulur; Git'e eklenmez.
-Erişim testinde yalnızca testin oluşturduğu klasörün ACL'si geçici değiştirilir.
-UI kontrolleri programatik olarak sınanır; dosya seçme ve silme onayı gibi modal
-pencerelerin insan tarafından kullanılması otomatik test kapsamında değildir.
-Bu adımlar [elle kontrol listesinde](kullanim.md#elle-kontrol) bulunur.
+Test grupları derleme sırasında seçilir: varsayılan `Logic`, ayrıca `Ui`, `Visual`
+ve `Permissions`. Kaynaklar açık izin listesiyle derlenir. Reflection ve görünmez
+pencere kodları varsayılan derlemeye dahil değildir. Gerçek ACL/öznitelik değiştirme
+reddedilir; metadata ve erişim hataları kontrollü okuma yordamlarıyla sınanır.
+`TestWorkspace`, test dosyalarını yerel geçici `Sift.Tests/<GUID>`
+köküyle sınırlar. Ayrıntılar ve komutlar [test belgesindedir](testler.md).
+Modal etkileşimler [elle kontrol listesinde](kullanim.md#elle-kontrol) bulunur.
 
 ## Geliştirme ortamı ve ekip çalışması
 

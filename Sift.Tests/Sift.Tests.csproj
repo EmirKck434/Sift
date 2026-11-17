@@ -5,8 +5,29 @@
     <UseWindowsForms>true</UseWindowsForms>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <TestGroup Condition="'$(TestGroup)' == ''">Logic</TestGroup>
+    <OutputPath>bin/$(Configuration)/$(TestGroup)/</OutputPath>
+    <IntermediateOutputPath>obj/$(Configuration)/$(TestGroup)/</IntermediateOutputPath>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(TestGroup)' == 'Ui'">
+    <DefineConstants>$(DefineConstants);TEST_UI</DefineConstants>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(TestGroup)' == 'Visual'">
+    <DefineConstants>$(DefineConstants);TEST_VISUAL</DefineConstants>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(TestGroup)' == 'Permissions'">
+    <DefineConstants>$(DefineConstants);TEST_PERMISSIONS</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Sift/Sift.csproj" />
+    <Compile Include="Program.cs;TestWorkspace.cs;LogicTests.cs;PreviewTests.cs;IsolationTests.cs" />
+    <Compile Include="UiTests.cs;UiPreviewTests.cs" Condition="'$(TestGroup)' == 'Ui' Or '$(TestGroup)' == 'Visual'" />
+    <Compile Include="VisualTests.cs" Condition="'$(TestGroup)' == 'Visual'" />
+    <Compile Include="PermissionTests.cs" Condition="'$(TestGroup)' == 'Permissions'" />
   </ItemGroup>
+  <Target Name="ValidateTestGroup" BeforeTargets="PrepareForBuild">
+    <Error Condition="'$(TestGroup)' != 'Logic' And '$(TestGroup)' != 'Ui' And '$(TestGroup)' != 'Visual' And '$(TestGroup)' != 'Permissions'"
+           Text="TestGroup yalnızca Logic, Ui, Visual veya Permissions olabilir." />
+  </Target>
 </Project>

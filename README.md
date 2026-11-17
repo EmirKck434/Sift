@@ -1,7 +1,7 @@
 ﻿# Sift
 
 C# ve Windows Forms ile geliştirilen, kurallara dayalı dosya düzenleme uygulaması.
-Mevcut sürüm dosyaları salt okunur listeler ve kuralları yönetir; dosya taşımaz,
+Mevcut sürüm dosyaları salt okunur listeler, kuralları yönetir ve düzenleme planını önizler; dosya taşımaz,
 silmez veya yeniden adlandırmaz.
 
 ## Hızlı başlangıç
@@ -22,8 +22,9 @@ Derleme öncesinde aynı çıktı klasöründen çalışan Sift uygulamasını k
 dotnet run --project Sift.Tests/Sift.Tests.csproj --configuration Release --no-build
 ```
 
-Önce yukarıdaki derlemeyi çalıştırın. Testler ek NuGet paketi gerektirmez;
+Bu komut varsayılan `Logic` grubunu seçer. Testler ek NuGet paketi gerektirmez;
 başarısızlıkta sıfırdan farklı çıkış kodu döndürür. `dotnet test` kullanılmaz.
+UI, görsel ve izin testleri ayrıca seçilir: [test grupları ve izolasyon](docs/testler.md).
 
 ## Kullanım
 
@@ -32,6 +33,8 @@ taramasını isteğe bağlı açın. **Kurallar** sekmesinde kural oluşturun, d
 silin veya aktif/pasif yapın. Sütun başlıklarıyla sıralayın; kurallara birden fazla
 kelime ve uzantı ekleyin. Aynı listedekiler OR, farklı koşullar AND mantığıyla değerlendirilir.
 Kurallar `%LocalAppData%\Sift\rules.json` altında saklanır.
+Kuralları **Yukarı/Aşağı** ile önceliklendirin; **Önizleme** sekmesinde
+**Önizlemeyi oluştur** ile eşleşmeleri ve çakışmaları görün. Gerçek taşıma yapılmaz.
 
 - [Kullanım ve elle kontrol adımları](docs/kullanim.md)
 - [Sınıflar, teknik tercihler ve geliştirme](docs/gelistirme.md)

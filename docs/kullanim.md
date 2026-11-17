@@ -43,9 +43,40 @@ Küçük pencerede içerik kaydırılabilir; Kaydet/Vazgeç düğmeleri altta sa
 
 Seçili koşulların tamamı sağlanmalıdır (AND). Ad ve uzantı karşılaştırması büyük/küçük
 harfe duyarsızdır. Eşit boyut veya aynı gün eşleşmez. Pasif kurallar eşleşmez.
-Aynı dosya birden fazla kuralla eşleşebilir. Eşleştirme servisi bulunur; arayüzden
-önizleme veya kuralları dosyalara uygulama özelliği sunulmaz. Hedef klasör yalnızca
-kural verisi olarak saklanır; bu klasörde işlem yapılmaz.
+Aynı dosya birden fazla kuralla eşleşebilir. Kurallar listesindeki en üstteki
+eşleşen aktif kural seçilir. **Yukarı/Aşağı** düğmeleriyle önceliği değiştirin.
+Öncelik sütununda 1 en yüksek önceliktir; sıra JSON dizisinde saklanır. Yeni kurallar
+sona eklenir. Eski JSON kayıtlarının mevcut sırası korunur.
+
+## Kural önizlemesi
+
+Dosyalar sekmesinden kaynak seçtikten sonra **Önizleme** sekmesinde
+**Önizlemeyi oluştur** düğmesine basın. Klasör, mevcut alt klasör ve gizli/sistem
+dosyası seçenekleriyle yeniden okunur. İşlem arka planda hesaplanır; dosyalar değişmez.
+
+Tablo dosya adını, mevcut konumu, seçilen kuralı, hedefi, işlem durumunu ve açıklamayı
+gösterir. Sütun başlıklarıyla sıralanabilir ve sütunlar elle genişletilebilir.
+
+- **Taşınacak (yalnızca plan):** eşleşme var ve kontrol anında çakışma görülmedi.
+- **Eşleşen kural yok:** aktif kuralların hiçbiri eşleşmedi.
+- **Çakışma:** hedefte aynı isimli dosya/klasör var veya birden fazla kaynak aynı
+  hedef dosya yoluna yöneliyor. Üzerine yazma veya otomatik ad değiştirme yapılmaz.
+- **Atlandı:** aynı kaynak/hedef, geçersiz hedef, okunamayan/değişen dosya veya
+  kaynak ağacı içindeki bir aktif kural hedefinde bulunan dosya. Açıklama sütununu okuyun.
+
+İlk eşleşen kuralın hedefi sorunluysa daha düşük öncelikli kurala geçilmez; sorun
+gösterilir. Kaynak içindeki hedef klasörlerin dosyaları tekrar düzenlenmesin diye
+atlanır. Aynı kaynak ve hedef yolu da ayrıca atlanır. Eksik hedef klasör oluşturulmaz.
+
+Sayaçlardaki **eşleşen**, kuralı belirlenmiş satırları içerir; çakışan ve atlanan
+eşleşmeler de bu sayıya dahildir. **İncelenen**, taramadan alınan satır sayısıdır;
+taramada okunamayan öğe sayısı ayrıca gösterilir. **Eşleşmeyen** yalnızca
+“Eşleşen kural yok” satırlarını sayar.
+
+Kaynak, seçenekler veya kurallar/sıraları değişirse eski sonuçlar kaldırılır ve
+güncel değil uyarısı gösterilir. Sonuçlar anlık görüntüdür: uygulama dışından
+dosya/JSON değişikliklerini sürekli izleme yoktur. Diskte değişiklik yaptıysanız
+yeniden önizleme oluşturun. Bu ekran gerçek taşıma onayı veya yürütme ekranı değildir.
 
 ## Kayıt ve hata durumları
 
@@ -58,7 +89,7 @@ Eski tek kelime/uzantı içeren kurallar açılırken listelere dönüştürül�
 işlemi dosyayı değiştirmez; sonraki başarılı kayıtta `Keywords` ve `Extensions`
 listeleri yazılır. Kural kimliği, hedefi ve diğer koşulları korunur.
 
-Uygulama verileri, taranmak üzere seçilen klasörlere yazılmaz. Önizleme, taşıma,
+Uygulama verileri, taranmak üzere seçilen klasörlere yazılmaz. Gerçek taşıma,
 geri alma ve işlem geçmişi mevcut özellikler arasında değildir.
 
 ## Elle kontrol
@@ -77,3 +108,10 @@ geri alma ve işlem geçmişi mevcut özellikler arasında değildir.
 9. Bir kurala `lecture`, `ders`, `.pdf` ve `pptx` ekleyin. Aynı değeri farklı harf
    boyutuyla yeniden eklemeyi deneyin; bir etiketi kaldırıp kaydedin ve yeniden açın.
 10. Kural ekranındaki **?** simgelerinin açıklamalarını kontrol edin.
+11. Aynı PDF ile eşleşen iki kural oluşturun; sırayı değiştirip önizlemede seçilen
+    kuralın değiştiğini kontrol edin. Uygulamayı yeniden açınca sıranın korunduğunu doğrulayın.
+12. Kopya test dosyalarıyla hedefte mevcut isim ve iki alt klasörden aynı hedefe
+    yönelen isim senaryolarını deneyin; çakışmada dosyaların değişmediğini kontrol edin.
+13. Kaynakla aynı hedefi ve kaynak içindeki bir hedefi deneyin; atlama nedenlerini okuyun.
+14. Önizlemeden sonra kuralı veya tarama seçeneklerini değiştirin; eski sonuçların
+    kaldırıldığını ve yeniden önizleme gerektiğini kontrol edin.

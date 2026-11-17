@@ -5,6 +5,17 @@ namespace Sift.Services;
 
 public sealed class FileListingService
 {
+    private readonly Func<string, FileAttributes> readAttributes;
+    private readonly Func<string, IEnumerable<string>> enumerateEntries;
+
+    // Testler öznitelikleri değiştirmek yerine kontrollü metadata sağlayabilir.
+    public FileListingService(Func<string, FileAttributes>? readAttributes = null,
+        Func<string, IEnumerable<string>>? enumerateEntries = null)
+    {
+        this.readAttributes = readAttributes ?? File.GetAttributes;
+        this.enumerateEntries = enumerateEntries ?? Directory.EnumerateFileSystemEntries;
+    }
+
     public ScanResult Scan(string folderPath, ScanOptions options, CancellationToken cancellationToken = default)
     {
         var files = new List<FileItem>();
@@ -17,12 +28,12 @@ public sealed class FileListingService
             cancellationToken.ThrowIfCancellationRequested();
             try
             {
-                foreach (var path in Directory.EnumerateFileSystemEntries(folder))
+                foreach (var path in enumerateEntries(folder))
                 {
                     cancellationToken.ThrowIfCancellationRequested();
                     try
                     {
-                        var attributes = File.GetAttributes(path);
+                        var attributes = readAttributes(path);
                         // Bağlantıları izlemeyerek döngüleri önleriz.
                         if ((attributes & FileAttributes.ReparsePoint) != 0) continue;
                         if (!options.ShowHidden && (attributes & (FileAttributes.Hidden | FileAttributes.System)) != 0) continue;

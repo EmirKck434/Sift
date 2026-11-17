@@ -8,14 +8,19 @@ public sealed class JsonRuleRepository : IRuleRepository
 {
     public static string DefaultFilePath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Sift", "rules.json");
     private readonly string filePath;
+    private readonly IJsonFileStore fileStore;
     private static readonly JsonSerializerOptions Options = new() { WriteIndented = true };
 
-    public JsonRuleRepository(string? filePath = null) => this.filePath = filePath ?? DefaultFilePath;
+    public JsonRuleRepository(string? filePath = null, IJsonFileStore? fileStore = null)
+    {
+        this.filePath = filePath ?? DefaultFilePath;
+        this.fileStore = fileStore ?? new JsonFileStore();
+    }
 
     public List<OrganizationRule> Load()
     {
         string json;
-        try { json = File.ReadAllText(filePath); }
+        try { json = fileStore.ReadAllText(filePath); }
         catch (FileNotFoundException) { return []; }
         catch (DirectoryNotFoundException) { return []; }
         var rules = JsonSerializer.Deserialize<List<OrganizationRule>>(json, Options)
@@ -30,13 +35,15 @@ public sealed class JsonRuleRepository : IRuleRepository
     {
         if (rules.Any(r => r is null || RuleValidation.GetError(r) is not null) || rules.Select(r => r.Id).Distinct().Count() != rules.Count)
             throw new ArgumentException("Geçersiz kural listesi.", nameof(rules));
-        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(filePath))!);
+        fileStore.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(filePath))!);
         var temporaryPath = filePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        bool temporaryCreated = false;
         try
         {
-            File.WriteAllText(temporaryPath, JsonSerializer.Serialize(rules.Select(RuleValues.Normalize).ToList(), Options));
-            File.Move(temporaryPath, filePath, true);
+            fileStore.WriteNewText(temporaryPath, JsonSerializer.Serialize(rules.Select(RuleValues.Normalize).ToList(), Options));
+            temporaryCreated = true;
+            fileStore.ReplaceFile(temporaryPath, filePath);
         }
-        finally { if (File.Exists(temporaryPath)) File.Delete(temporaryPath); }
+        finally { if (temporaryCreated) fileStore.DeleteIfExists(temporaryPath); }
     }
 }

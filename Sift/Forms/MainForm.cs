@@ -42,7 +42,14 @@ public partial class MainForm : Form
         await RefreshFilesAsync();
     }
 
-    private async void ScanOptions_Changed(object? sender, EventArgs e) => await RefreshFilesAsync();
+    private async void ScanOptions_Changed(object? sender, EventArgs e)
+    {
+        UpdatePreviewSource();
+        await RefreshFilesAsync();
+    }
+
+    private void UpdatePreviewSource() => previewControl.SetSource(folderPathTextBox.Text,
+        new ScanOptions(showHiddenCheckBox.Checked, includeSubfoldersCheckBox.Checked));
 
     private async Task RefreshFilesAsync()
     {

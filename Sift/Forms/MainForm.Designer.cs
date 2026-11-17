@@ -10,6 +10,7 @@ partial class MainForm
     private Label statusLabel = null!;
     private CheckBox showHiddenCheckBox = null!;
     private CheckBox includeSubfoldersCheckBox = null!;
+    private PreviewControl previewControl = null!;
 
     private void InitializeComponent()
     {
@@ -139,9 +140,16 @@ partial class MainForm
         var filesTab = new TabPage("Dosyalar");
         filesTab.Controls.Add(layout);
         var rulesTab = new TabPage("Kurallar");
-        rulesTab.Controls.Add(new RulesControl(ruleRepository) { Dock = DockStyle.Fill });
+        var rulesControl = new RulesControl(ruleRepository) { Dock = DockStyle.Fill };
+        rulesTab.Controls.Add(rulesControl);
+        var previewTab = new TabPage("Önizleme");
+        previewControl = new PreviewControl(ruleRepository) { Dock = DockStyle.Fill };
+        previewTab.Controls.Add(previewControl);
+        rulesControl.RulesChanged += (_, _) => previewControl.InvalidatePreview("Kurallar veya kural öncelikleri değişti/yeniden yüklendi.");
+        folderPathTextBox.TextChanged += (_, _) => UpdatePreviewSource();
         tabs.TabPages.Add(filesTab);
         tabs.TabPages.Add(rulesTab);
+        tabs.TabPages.Add(previewTab);
         Controls.Add(tabs);
         ResumeLayout(false);
     }
