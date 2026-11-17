@@ -137,6 +137,11 @@ partial class MainForm
         };
         layout.Controls.Add(statusLabel, 0, 5);
         var tabs = new TabControl { Dock = DockStyle.Fill };
+        tabs.Selecting += (_, e) =>
+        {
+            // TabPage.Enabled sekme seçimini engellemez (fare, klavye ve programatik seçim).
+            if (previewControl is not null && previewControl.IsMoving) e.Cancel = true;
+        };
         var filesTab = new TabPage("Dosyalar");
         filesTab.Controls.Add(layout);
         var rulesTab = new TabPage("Kurallar");
@@ -145,6 +150,12 @@ partial class MainForm
         var previewTab = new TabPage("Önizleme");
         previewControl = new PreviewControl(ruleRepository) { Dock = DockStyle.Fill };
         previewTab.Controls.Add(previewControl);
+        previewControl.MovementStateChanged += (_, _) =>
+        {
+            filesTab.Enabled = !previewControl.IsMoving;
+            rulesTab.Enabled = !previewControl.IsMoving;
+        };
+        previewControl.MoveCompleted += async (_, _) => await RefreshFilesAsync();
         rulesControl.RulesChanged += (_, _) => previewControl.InvalidatePreview("Kurallar veya kural öncelikleri değişti/yeniden yüklendi.");
         folderPathTextBox.TextChanged += (_, _) => UpdatePreviewSource();
         tabs.TabPages.Add(filesTab);

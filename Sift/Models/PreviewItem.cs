@@ -11,6 +11,7 @@ public sealed record PreviewItem
     public string RuleName { get; init; } = "";
     public string TargetFolder { get; init; } = "";
     public string DestinationPath { get; init; } = "";
+    public FileSnapshot? SourceSnapshot { get; init; }
     public PreviewStatus Status { get; init; }
     public string Detail { get; init; } = "";
     public string StatusText => Status switch

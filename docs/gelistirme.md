@@ -15,6 +15,8 @@
 | `Models/ScanOptions.cs` | Tarama seçenekleri ve sonucu |
 | `Models/OrganizationRule.cs` | Kural verileri ve karşılaştırma türleri |
 | `Models/PreviewItem.cs` | Plan satırı, durum ve özet sonucu |
+| `Models/FileSnapshot.cs` | Kaynak boyut/zaman/öznitelik/SHA-256 ve fiziksel NTFS kimliği |
+| `Models/FileMoveResult.cs` | Onaylı istek ve satır bazında taşıma sonuçları |
 | `Services/FileListingService.cs` | Dosya sisteminden salt okunur tarama |
 | `Services/FileSortingService.cs` | Metin, bayt ve DateTime değerlerine göre sıralama |
 | `Services/RuleValues.cs` | Çoklu değer normalizasyonu ve eski alanların listelere dönüşümü |
@@ -22,6 +24,11 @@
 | `Services/RuleValidation.cs` | Kural doğrulaması |
 | `Services/PreviewService.cs` | İlk aktif eşleşme, salt okunur plan ve çakışma kontrolü |
 | `Services/PreviewPathService.cs` | Tam yol normalizasyonu ve bağlantı/üst klasör kontrolleri |
+| `Services/FileSnapshotService.cs` | Salt okunur, iptal edilebilir içerik özeti |
+| `Services/FileMoveService.cs` | Plan doğrulaması ve dosya bazında taşıma akışı |
+| `Services/IFileMoveStore.cs` | Testlerde sınırlandırılabilen taşıma I/O sözleşmesi |
+| `Services/WindowsFileSafety.cs` | Sabit Windows API, fiziksel yol/kimlik, NTFS ve bağlantı doğrulaması |
+| `Services/FileMoveStore.cs` | Doğrulanmış kaynak/hedef handle oturumu ve üzerine yazmasız rename |
 | `Data/IRuleRepository.cs` | Kural yükleme/kaydetme sözleşmesi |
 | `Data/JsonRuleRepository.cs` | JSON okuma ve kayıt |
 | `Data/IJsonFileStore.cs` | JSON I/O adımlarının sözleşmesi |
@@ -73,6 +80,11 @@
   komutu değildir. Yeni bir taşıma katmanı işlem anında yeniden doğrulama yapmalıdır.
   Yol karşılaştırması mantıksaldır; fiziksel dosya kimliği/hard link çözümlemesi veya
   dosya sistemi kilidi sağlamaz. İzin/yazılabilirlik ve disk alanı garantisi vermez.
+- **Taşıma:** önizlemeden ayrı `FileMoveService`, yalnızca onaylanan planı işler.
+  UI onayı, güncellik ve çift başlatma engeli `PreviewControl` içinde tutulur;
+  disk/path/snapshot kontrolleri servistedir. `IFileMoveStore`, test mutasyonlarını
+  geçici kökle sınırlar. Kural JSON formatı değişmez. Algoritma ve kalan riskler
+  [taşıma belgesinde](tasima.md) açıklanır.
 
 ## Otomatik testler
 

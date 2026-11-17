@@ -1,4 +1,5 @@
 using System.Security;
+using System.Security.Cryptography;
 using Sift.Models;
 
 namespace Sift.Services;
@@ -7,6 +8,7 @@ public sealed class PreviewService
 {
     private readonly FileListingService listingService;
     private readonly RuleMatchingService matchingService = new();
+    private readonly FileSnapshotService snapshots = new();
 
     public PreviewService(FileListingService? listingService = null)
         => this.listingService = listingService ?? new FileListingService();
@@ -83,8 +85,13 @@ public sealed class PreviewService
                 }
                 PreviewPathService.CheckFolderAncestors(destinationFolder);
                 bool exists = PreviewPathService.GetAttributesIfPresent(destination) is not null;
+                FileSnapshot? snapshot = exists ? null : snapshots.Capture(source, cancellationToken);
+                if (snapshot is not null && (snapshot.Length != file.SizeInBytes
+                    || snapshot.LastWriteTimeUtc != file.LastModified.ToUniversalTime()))
+                    throw new IOException("Dosya önizleme hesaplanırken değişti. Yeniden oluşturun.");
                 items.Add(item with
                 {
+                    SourceSnapshot = snapshot,
                     Status = exists ? PreviewStatus.Conflict : PreviewStatus.Planned,
                     Detail = exists ? "Hedefte aynı isimli dosya veya klasör bulunuyor. Üzerine yazılmaz."
                         : "Yalnızca planlandı. Dosya taşınmadı; hedef klasör oluşturulmadı."
@@ -108,5 +115,5 @@ public sealed class PreviewService
         return new PreviewResult(items, 0);
     }
 
-    private static bool IsPathError(Exception ex) => ex is IOException or UnauthorizedAccessException or SecurityException or ArgumentException or NotSupportedException;
+    private static bool IsPathError(Exception ex) => ex is IOException or UnauthorizedAccessException or SecurityException or ArgumentException or NotSupportedException or CryptographicException;
 }

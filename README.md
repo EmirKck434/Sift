@@ -1,15 +1,15 @@
 ﻿# Sift
 
 C# ve Windows Forms ile geliştirilen, kurallara dayalı dosya düzenleme uygulaması.
-Mevcut sürüm dosyaları salt okunur listeler, kuralları yönetir ve düzenleme planını önizler; dosya taşımaz,
-silmez veya yeniden adlandırmaz.
+Dosyaları salt okunur listeler, kuralları yönetir ve düzenleme planını önizler.
+Önizlemedeki dosyaları açık onayla aynı yerel sabit NTFS hacmi içinde taşır; üzerine yazmaz.
 
 ## Hızlı başlangıç
 
 Windows ve .NET 10 SDK gereklidir. Repository kökünde:
 
 ```powershell
-dotnet build Sift.slnx --configuration Release
+dotnet build Sift/Sift.csproj --configuration Release
 dotnet run --project Sift/Sift.csproj --configuration Release --no-build
 ```
 
@@ -22,7 +22,8 @@ Derleme öncesinde aynı çıktı klasöründen çalışan Sift uygulamasını k
 dotnet run --project Sift.Tests/Sift.Tests.csproj --configuration Release --no-build
 ```
 
-Bu komut varsayılan `Logic` grubunu seçer. Testler ek NuGet paketi gerektirmez;
+Test ikililerini yalnızca kaynak ve ikili güvenlik incelemesinden sonra çalıştırın.
+Bu komut önceden derlenmiş varsayılan `Logic` grubunu çalıştırır. Testler ek NuGet paketi gerektirmez;
 başarısızlıkta sıfırdan farklı çıkış kodu döndürür. `dotnet test` kullanılmaz.
 UI, görsel ve izin testleri ayrıca seçilir: [test grupları ve izolasyon](docs/testler.md).
 
@@ -34,7 +35,11 @@ silin veya aktif/pasif yapın. Sütun başlıklarıyla sıralayın; kurallara bi
 kelime ve uzantı ekleyin. Aynı listedekiler OR, farklı koşullar AND mantığıyla değerlendirilir.
 Kurallar `%LocalAppData%\Sift\rules.json` altında saklanır.
 Kuralları **Yukarı/Aşağı** ile önceliklendirin; **Önizleme** sekmesinde
-**Önizlemeyi oluştur** ile eşleşmeleri ve çakışmaları görün. Gerçek taşıma yapılmaz.
+**Önizlemeyi oluştur** ile eşleşmeleri ve çakışmaları görün. **Dosyaları taşı**
+yalnızca güncel planda ve onayla çalışır. Geri alma henüz yoktur.
+Hedef yolunu elle yazabilir veya klasör seçebilirsiniz; eksik hedef klasör yalnızca
+onaylı taşıma sırasında oluşturulur.
 
 - [Kullanım ve elle kontrol adımları](docs/kullanim.md)
 - [Sınıflar, teknik tercihler ve geliştirme](docs/gelistirme.md)
+- [Taşıma algoritması ve güvenlik sınırları](docs/tasima.md)

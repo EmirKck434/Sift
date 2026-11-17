@@ -34,6 +34,7 @@ internal static partial class Program
             TestEditorLayout(root);
             TestRulePriority(root);
             TestPreviewUi(root);
+            TestMoveUi(root);
 #if TEST_VISUAL
             const string group = "Visual";
 #else
@@ -49,6 +50,7 @@ internal static partial class Program
             TestScanning(root);
             TestPreview(root);
             TestPriorityPersistence(root);
+            TestFileMoves(root);
             const string group = "Logic";
 #endif
             Console.WriteLine($"PASS [{group}]: {passed} assertions. Temporary workspace: {root}");

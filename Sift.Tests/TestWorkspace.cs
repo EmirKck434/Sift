@@ -1,5 +1,7 @@
 using System.Text;
 using Sift.Data;
+using Sift.Models;
+using Sift.Services;
 
 namespace Sift.Tests;
 
@@ -226,6 +228,65 @@ internal sealed class TestWorkspace
         => new JsonRuleRepository(EnsureOwnedPath(path), CreateJsonFileStore());
 
     public IJsonFileStore CreateJsonFileStore() => new WorkspaceJsonFileStore(this);
+
+    public IFileMoveStore CreateMoveStore() => new WorkspaceMoveStore(this);
+
+    private sealed class WorkspaceMoveStore(TestWorkspace workspace) : IFileMoveStore
+    {
+        public FileAttributes? GetAttributes(string path)
+        {
+            string fullPath = Path.GetFullPath(path);
+            if (string.Equals(fullPath, workspace.Root, StringComparison.OrdinalIgnoreCase)
+                || PreviewPathService.IsInside(fullPath, workspace.Root))
+            {
+                workspace.EnsureOwnedPath(fullPath);
+                var attributes = TestWorkspace.GetAttributes(fullPath);
+                if (attributes is not null && !workspace.ownedFiles.Contains(fullPath) && !workspace.ownedDirectories.Contains(fullPath))
+                    throw new InvalidOperationException("Taşıma testi oluşturmadığı girdiye erişemez.");
+                return attributes;
+            }
+            // Yol zinciri kontrolünde yalnızca kökün üst dizinlerinin metadata'sı okunabilir.
+            if (PreviewPathService.IsInside(workspace.Root, fullPath)) return TestWorkspace.GetAttributes(fullPath);
+            throw new InvalidOperationException("Taşıma testinin kökü dışındaki yola erişimi engellendi.");
+        }
+
+        public bool IsLocalFixedDrive(string root)
+            => string.Equals(root, Path.GetPathRoot(workspace.Root), StringComparison.OrdinalIgnoreCase)
+                && new FileMoveStore().IsLocalFixedDrive(root);
+
+        public IVerifiedFileMove OpenVerifiedMove(string source, string destination, string sourceFolder,
+            FileSnapshot expected, CancellationToken token)
+        {
+            string from = workspace.CheckFile(source, mustExist: true);
+            string to = workspace.CheckFile(destination);
+            workspace.EnsureOwnedPath(sourceFolder);
+            var operation = new FileMoveStore().OpenVerifiedMove(from, to, sourceFolder, expected, token);
+            return new WorkspaceMove(workspace, operation, from, to);
+        }
+
+        private sealed class WorkspaceMove(TestWorkspace workspace, IVerifiedFileMove inner, string source, string destination) : IVerifiedFileMove
+        {
+            public void EnsureDestinationFolder(CancellationToken token)
+            {
+                token.ThrowIfCancellationRequested();
+                workspace.CheckFile(source, mustExist: true);
+                workspace.CheckFile(destination);
+                workspace.CreateDirectory(Path.GetDirectoryName(destination)!);
+                inner.EnsureDestinationFolder(token);
+            }
+
+            public void Commit(CancellationToken token)
+            {
+                workspace.CheckFile(source, mustExist: true);
+                workspace.CheckFile(destination);
+                inner.Commit(token);
+                // Başarılı rename sonrasında başka I/O veya iptal kontrolü yapılmaz.
+                workspace.ownedFiles.Remove(source);
+                workspace.ownedFiles.Add(destination);
+            }
+            public void Dispose() => inner.Dispose();
+        }
+    }
 
     private sealed class WorkspaceJsonFileStore(TestWorkspace workspace) : IJsonFileStore
     {

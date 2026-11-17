@@ -1,3 +1,4 @@
+using System.Security;
 using Sift.Models;
 using Sift.Services;
 
@@ -6,7 +7,11 @@ namespace Sift.Forms;
 public sealed class RuleEditorForm : Form
 {
     private readonly TextBox nameBox = new() { Dock = DockStyle.Fill };
-    private readonly TextBox targetBox = new() { Dock = DockStyle.Fill, ReadOnly = true };
+    private readonly TextBox targetBox = new()
+    {
+        Dock = DockStyle.Fill, PlaceholderText = @"Örnek: C:\Belgeler\Dersler",
+        AccessibleName = "Hedef klasör yolu"
+    };
     private readonly CheckBox activeBox = new() { Text = "Kural aktif", AutoSize = true };
     private readonly CheckBox nameCondition = new() { Text = "Dosya adı", AutoSize = true };
     private readonly CheckBox extensionCondition = new() { Text = "Uzantılar", AutoSize = true };
@@ -83,10 +88,10 @@ public sealed class RuleEditorForm : Form
         nameBox.Margin = new Padding(0, 3, 0, 10);
         layout.Controls.Add(nameBox, 1, 0);
         layout.Controls.Add(WithHelp(new Label { Text = "Hedef klasör", AutoSize = true },
-            "Kurala uyan dosyaların ileride taşınacağı yerdir. Taranacak kaynak klasör değildir. Şu anda dosya taşınmaz."), 0, 1);
+            "Kurala uyan dosyaların taşınacağı yerdir; kaynak klasör değildir. Yolu elle yazabilir veya Seç düğmesini kullanabilirsiniz. Eksik klasör yalnızca taşımayı onayladıktan sonra oluşturulur."), 0, 1);
         var targetPanel = new TableLayoutPanel
         {
-            Dock = DockStyle.Top, AutoSize = true, ColumnCount = 2, Margin = new Padding(0, 0, 0, 14)
+            Dock = DockStyle.Top, AutoSize = true, ColumnCount = 2, RowCount = 2, Margin = new Padding(0, 0, 0, 14)
         };
         targetPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         targetPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 75));
@@ -99,6 +104,14 @@ public sealed class RuleEditorForm : Form
         };
         targetPanel.Controls.Add(targetBox, 0, 0);
         targetPanel.Controls.Add(browse, 1, 0);
+        var targetHint = new Label
+        {
+            Text = "Tam yolu yazın veya Seç düğmesini kullanın. Eksik klasör yalnızca onaylı taşımada oluşturulur.",
+            AutoSize = true, Dock = DockStyle.Top, ForeColor = Color.FromArgb(100, 107, 115),
+            Margin = new Padding(0, 3, 0, 0)
+        };
+        targetPanel.Controls.Add(targetHint, 0, 1);
+        targetPanel.SetColumnSpan(targetHint, 2);
         layout.Controls.Add(targetPanel, 1, 1);
         AddCondition(layout, 2, nameCondition, keywordsControl,
             "Kelimeleri ayrı ayrı ekleyin. Eklenen kelimelerden herhangi biri dosya adında geçerse bu koşul sağlanır. Büyük/küçük harf fark etmez.");
@@ -196,9 +209,25 @@ public sealed class RuleEditorForm : Form
             MessageBox.Show(this, "Boyut değeri çok büyük.", "Kural doğrulama");
             return;
         }
+        string targetPath;
+        try
+        {
+            targetPath = PreviewPathService.NormalizeFolder(targetBox.Text.Trim());
+            // Eksik bölümler kabul edilir; mevcut üstlerde dosya/bağlantı veya erişim hatası reddedilir.
+            // Bu kontroller yalnızca okur. Kural kaydetmek hedef klasörü oluşturmaz.
+            PreviewPathService.CheckFolderAncestors(targetPath);
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or IOException or UnauthorizedAccessException or SecurityException)
+        {
+            MessageBox.Show(this, "Hedef klasör yolu kullanılamıyor. Tam bir klasör yolu girin.\n" + ex.Message,
+                "Kural doğrulama", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            targetBox.Focus();
+            return;
+        }
+        targetBox.Text = targetPath;
         var rule = new OrganizationRule
         {
-            Id = ruleId, Name = nameBox.Text.Trim(), TargetFolder = targetBox.Text,
+            Id = ruleId, Name = nameBox.Text.Trim(), TargetFolder = targetPath,
             IsActive = activeBox.Checked,
             Keywords = nameCondition.Checked ? keywordsControl.Values.ToList() : [],
             Extensions = extensionCondition.Checked ? extensionsControl.Values.ToList() : [],

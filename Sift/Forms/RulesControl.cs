@@ -19,6 +19,7 @@ public sealed class RulesControl : UserControl
     private readonly Button moveUpButton;
     private readonly Button moveDownButton;
     private bool loaded;
+    private Guid? selectionToRestore;
     public event EventHandler? RulesChanged;
 
     public RulesControl() : this(new JsonRuleRepository()) { }
@@ -62,6 +63,7 @@ public sealed class RulesControl : UserControl
         grid.Columns.Add(new DataGridViewTextBoxColumn { DataPropertyName = nameof(OrganizationRule.TargetFolder), HeaderText = "Hedef klasör", FillWeight = 50 });
         foreach (DataGridViewColumn column in grid.Columns) column.SortMode = DataGridViewColumnSortMode.NotSortable;
         grid.SelectionChanged += (_, _) => UpdateButtons();
+        grid.DataBindingComplete += (_, _) => RestoreSelection();
         grid.CellDoubleClick += (_, e) => { if (e.RowIndex >= 0) EditRule(); };
         layout.Controls.Add(grid, 0, 2);
         status = new Label { Dock = DockStyle.Fill, AutoEllipsis = true };
@@ -91,11 +93,12 @@ public sealed class RulesControl : UserControl
 
     private void LoadRules()
     {
+        Guid? selectedId = SelectedRule?.Id;
         try
         {
             rules = repository.Load();
             loaded = true;
-            RefreshGrid();
+            RefreshGrid(selectedId);
         }
         catch (Exception ex) when (IsStorageError(ex))
         {
@@ -137,11 +140,12 @@ public sealed class RulesControl : UserControl
 
     private void SaveRules(List<OrganizationRule> next)
     {
+        Guid? selectedId = SelectedRule?.Id;
         try
         {
             repository.Save(next);
             rules = next;
-            RefreshGrid();
+            RefreshGrid(selectedId);
             RulesChanged?.Invoke(this, EventArgs.Empty);
         }
         catch (Exception ex) when (IsStorageError(ex)) { ShowStorageError(ex); }
@@ -156,23 +160,35 @@ public sealed class RulesControl : UserControl
         var next = rules.ToList();
         (next[index], next[destination]) = (next[destination], next[index]);
         SaveRules(next);
-        // Kaydetme başarısızsa da önceki seçimi korur.
-        foreach (DataGridViewRow row in grid.Rows)
-            if (row.DataBoundItem is OrganizationRule rule && rule.Id == selected.Id)
-            {
-                grid.CurrentCell = row.Cells[2];
-                row.Selected = true;
-                break;
-            }
     }
 
-    private void RefreshGrid()
+    private void RefreshGrid(Guid? selectedId)
     {
+        selectionToRestore = selectedId;
         grid.DataSource = null;
         grid.DataSource = rules;
+        // Bağlama hemen veya daha sonra tamamlanabilir; seçim her iki durumda kimlikle kurulur.
+        RestoreSelection();
+        status.Text = $"{rules.Count} kural • JSON'a kaydedilir. Taşıma Önizleme sekmesinden onayla başlatılır.";
+        UpdateButtons();
+    }
+
+    private void RestoreSelection()
+    {
         grid.ClearSelection();
         grid.CurrentCell = null;
-        status.Text = $"{rules.Count} kural • Değişiklikler JSON'a kaydedilir. Dosya taşıma yapılmaz.";
+        if (selectionToRestore is Guid id)
+        {
+            foreach (DataGridViewRow row in grid.Rows)
+            {
+                if (row.DataBoundItem is not OrganizationRule rule || rule.Id != id) continue;
+                grid.CurrentCell = row.Cells[2];
+                row.Selected = true;
+                if (grid.IsHandleCreated && grid.Visible && row.Visible && !row.Displayed)
+                    grid.FirstDisplayedScrollingRowIndex = row.Index;
+                break;
+            }
+        }
         UpdateButtons();
     }
 

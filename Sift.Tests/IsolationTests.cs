@@ -24,6 +24,14 @@ internal static partial class Program
         string owned = Path.Combine(root, "guard-owned.txt");
         files.WriteAllText(owned, "owned");
         Check(files.ReadAllText(owned) == "owned", "Owned fixture readable");
+        var moveStorage = files.CreateMoveStore();
+        var dummySnapshot = new FileSnapshot(0, DateTime.UnixEpoch, DateTime.UnixEpoch, "", FileAttributes.Normal);
+        Throws<InvalidOperationException>(() => moveStorage.OpenVerifiedMove(owned, outside, root, dummySnapshot, default),
+            "Move session destination cannot escape workspace");
+        Throws<InvalidOperationException>(() => moveStorage.OpenVerifiedMove(outside, owned, root, dummySnapshot, default),
+            "Move session source cannot escape workspace");
+        Throws<InvalidOperationException>(() => moveStorage.OpenVerifiedMove(owned, Path.Combine(root, "inside.txt"), Path.GetDirectoryName(root)!, dummySnapshot, default),
+            "Move session selected folder cannot escape workspace");
         files.DeleteFile(owned);
         Check(!files.FileExists(owned), "Owned fixture deletion allowed");
         Throws<InvalidOperationException>(() => files.DeleteFile(Path.Combine(root, "not-created.txt")), "Unowned entry deletion rejected");

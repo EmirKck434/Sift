@@ -279,6 +279,56 @@ internal static partial class Program
         using var secondControl = new RulesControl(repo);
         Invoke(secondControl, "LoadRules");
         Check(Field<List<OrganizationRule>>(secondControl, "rules").Select(r => r.Id).SequenceEqual([first.Id, second.Id]), "New rules control uses stored priority");
+
+        var repeatedRepo = files.RuleRepository(Path.Combine(root, "priority-repeat.json"));
+        var third = Rule(root);
+        third.Name = "Üçüncü";
+        repeatedRepo.Save([first, second, third]);
+        using var repeatedControl = new RulesControl(repeatedRepo);
+        using var repeatedHost = new Form();
+        repeatedHost.Controls.Add(repeatedControl);
+        repeatedHost.CreateControl();
+        repeatedControl.CreateControl();
+        Invoke(repeatedControl, "LoadRules");
+        var repeatedGrid = Field<DataGridView>(repeatedControl, "grid");
+        var up = Field<Button>(repeatedControl, "moveUpButton");
+        var down = Field<Button>(repeatedControl, "moveDownButton");
+        repeatedGrid.CurrentCell = repeatedGrid.Rows[2].Cells[2];
+
+        void CheckMovedSelection(int expectedIndex)
+        {
+            var current = repeatedGrid.CurrentRow;
+            Check(current is not null && current.Index == expectedIndex
+                && current.DataBoundItem is OrganizationRule selected && selected.Id == third.Id
+                && repeatedGrid.Rows[expectedIndex].Selected, "Selection follows rule identity at its new priority");
+        }
+
+        Invoke(up, "OnClick", EventArgs.Empty);
+        CheckMovedSelection(1);
+        // Gecikmiş bağlama tamamlanmasının seçimi yeniden kurmasını ayrıca sınar.
+        repeatedGrid.ClearSelection();
+        repeatedGrid.CurrentCell = null;
+        Invoke(repeatedGrid, "OnDataBindingComplete", new DataGridViewBindingCompleteEventArgs(System.ComponentModel.ListChangedType.Reset));
+        CheckMovedSelection(1);
+        Check(up.Enabled, "Repeated upward move needs no manual reselection");
+        Invoke(up, "OnClick", EventArgs.Empty);
+        CheckMovedSelection(0);
+        Check(!up.Enabled && down.Enabled, "Top boundary disables only upward movement");
+        Invoke(repeatedControl, "MoveRule", -1);
+        CheckMovedSelection(0);
+        Check(repeatedRepo.Load().Select(r => r.Id).SequenceEqual([third.Id, first.Id, second.Id]),
+            "Repeated upward movement persists priority without changing boundary order");
+        Invoke(down, "OnClick", EventArgs.Empty);
+        CheckMovedSelection(1);
+        Invoke(down, "OnClick", EventArgs.Empty);
+        CheckMovedSelection(2);
+        Check(!down.Enabled && up.Enabled, "Bottom boundary disables only downward movement");
+        Invoke(repeatedControl, "MoveRule", 1);
+        CheckMovedSelection(2);
+        Invoke(repeatedControl, "LoadRules");
+        CheckMovedSelection(2);
+        Check(repeatedRepo.Load().Select(r => r.Id).SequenceEqual([first.Id, second.Id, third.Id]),
+            "Reload retains selection and stored priority after repeated downward movement");
     }
 
     private static void Capture(Form form, string path)

@@ -6,18 +6,20 @@ yanlış pozitif olduğunu kanıtlamaz. Aşağıdaki komutlar kullanım örneği
 
 | TestGroup | İçerik | Özellikle dahil edilmeyen davranışlar |
 | --- | --- | --- |
-| `Logic` (varsayılan) | Eşleştirme, sıralama, JSON, tarama, önizleme, öncelik kaydı, geçici yol korumaları | Reflection, UI oluşturma, ACL değiştirme, görsel pencere |
+| `Logic` (varsayılan) | Eşleştirme, sıralama, JSON, tarama, önizleme, öncelik kaydı, geçici yol korumaları ve izole taşıma | Reflection, UI oluşturma, ACL değiştirme, görsel pencere |
 | `Ui` | Reflection ile arayüz, CRUD, öncelik düğmeleri, güncellik ve yerleşim kontrolleri | ACL değiştirme ve görünmez pencere gösterimi |
 | `Visual` | UI kontrolleri ve kendi WinForms pencerelerinin PNG çıktıları | ACL değiştirme; masaüstü ekran görüntüsü alma |
 | `Permissions` | Kontrollü erişim hatası, ana klasör hatası/alt klasör atlama ve gerçek izin değişikliğinin reddedilmesi | Gerçek ACL değişikliği, UI, reflection ve görsel çıktı |
 
 Grup çalışma zamanında yüklenmez; `.csproj` içindeki koşullu `Compile` öğeleriyle
 seçilir. `EnableDefaultCompileItems=false` ile otomatik `.cs` toplama kapalıdır;
-ortak `Program`, `TestWorkspace`, `LogicTests`, `PreviewTests` ve `IsolationTests`
+ortak `Program`, `TestWorkspace`, `LogicTests`, `PreviewTests`, `IsolationTests` ve `MoveTests`
 açıkça listelenir. Yeni dosya, projeye açıkça eklenmeden derlenmez.
 Varsayılan derlemeye `UiTests`, `UiPreviewTests`, `VisualTests` ve
 `PermissionTests` dahil edilmez. `--visual` çalışma zamanı seçeneği kullanılmaz.
-Ek paket, yerel Windows API bildirimi veya süreç başlatma kodu gerekmez.
+Ek paket ve süreç başlatma kodu yoktur. Taşıma/önizleme testleri artık üretimdeki
+sabit Windows API bildirimlerini de kullanır; yalnızca yerel NTFS üzerinde tasarlanmıştır.
+Native API kapsamı ve sınırları [taşıma belgesinde](tasima.md) açıklanır.
 
 ## Çalıştırma örnekleri
 
@@ -55,8 +57,9 @@ Yazma `CreateNew` ve `FileShare.None` ile yalnızca yeni bir geçici dosyada yap
 Mevcut dosya yerinde açılıp kısaltılmaz; tamamlanan geçici dosya hedef dizin
 girdisinin yerine geçirilir. Silme yalnızca kayıtlı test dosyasının girdisini
 kaldırır. Bu yaklaşım mevcut hedefin hard link olduğu durumda diğer linkteki
-içeriğe yerinde yazılmasını önler. Hard link sayısı/fiziksel dosya kimliği için
-yerel Windows API kullanılmaz ve bu kimliğin doğrulandığı iddia edilmez.
+içeriğe yerinde yazılmasını önler. Genel fixture yazma/silme yordamları hard link sayısını doğrulamaz; yerinde yazma
+yapmama politikası korunur. Önizleme snapshot'ı ve taşıma oturumu ise açık nesnenin
+NTFS kimliğini, fiziksel yolunu ve tek hard link olmasını üretim servisiyle doğrular.
 
 Mevcut dosyanın özniteliklerini veya gerçek klasör izinlerini değiştirme isteği
 güvenli kimlik doğrulanamadığından `NotSupportedException` ile reddedilir.
@@ -84,3 +87,11 @@ enumeration yordamıyla sınar. Gruplar ayrı seçilerek testin kapsamı açık 
 
 UI senaryoları otomatik kontrol edilse de klasör seçme ve silme onayı gibi modal
 etkileşimler ayrıca [elle kontrol](kullanim.md#elle-kontrol) gerektirir.
+
+Taşıma testleri onaylı planları yalnızca `TestWorkspace` içindeki fixture'lara
+uygular. I/O adaptörü kaynak/hedef sınırlarını her mutasyonda doğrular ve üzerine
+yazmayı reddeder. Taşıma oturumu üretimdeki handle kilitlerini kullanır. Gerçek
+symlink/junction oluşturulmaz; bu durumlar kontrollü metadata ile verilir. Kimlik,
+takma ad, iptal sınırı ve eski sürüm sonuçları için regresyon kaynakları vardır.
+Kök ataları ve korumalı köklerde yalnızca metadata/fiziksel yol okunabilir; mutasyon
+kaynak/hedefleri çalışma alanının içinde kalır. [Kapsam ve sınırlar](tasima.md#test-kapsamı).

@@ -24,10 +24,18 @@ public partial class MainForm : Form
         InitializeComponent();
         FormClosed += (_, _) => scanCancellation?.Cancel();
         Disposed += (_, _) => scanCancellation?.Cancel();
+        FormClosing += (_, e) =>
+        {
+            if (!previewControl.IsMoving) return;
+            e.Cancel = true;
+            MessageBox.Show(this, "Taşıma hazırlanıyor veya sürüyor. Pencereyi kapatmadan önce işlemin bitmesini bekleyin.",
+                "İşlem sürüyor", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        };
     }
 
     private async void SelectFolderButton_Click(object? sender, EventArgs e)
     {
+        if (previewControl.IsMoving) return;
         using var dialog = new FolderBrowserDialog
         {
             Description = "Dosyalarını listelemek istediğiniz klasörü seçin.",
@@ -38,12 +46,15 @@ public partial class MainForm : Form
         if (dialog.ShowDialog(this) != DialogResult.OK)
             return;
 
+        if (previewControl.IsMoving) return;
+
         folderPathTextBox.Text = dialog.SelectedPath;
         await RefreshFilesAsync();
     }
 
     private async void ScanOptions_Changed(object? sender, EventArgs e)
     {
+        if (previewControl.IsMoving) return;
         UpdatePreviewSource();
         await RefreshFilesAsync();
     }

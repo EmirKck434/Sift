@@ -39,7 +39,7 @@ mantığı kullanır: `(lecture veya ders) ve (.pdf veya .pptx)`.
 Alanların yanındaki **?** simgelerinin üzerine gelerek kısa açıklamaları okuyun.
 Etiket alanları içerik yokken yer kaplamaz; ekleme ve silmede yüksekliği değişir.
 Küçük pencerede içerik kaydırılabilir; Kaydet/Vazgeç düğmeleri altta sabit kalır.
-**Hedef klasör**, ileride taşınacak dosyaların gideceği yerdir; tarama kaynağı değildir.
+**Hedef klasör**, taşınacak dosyaların gideceği yerdir; tarama kaynağı değildir.
 
 Seçili koşulların tamamı sağlanmalıdır (AND). Ad ve uzantı karşılaştırması büyük/küçük
 harfe duyarsızdır. Eşit boyut veya aynı gün eşleşmez. Pasif kurallar eşleşmez.
@@ -76,7 +76,31 @@ taramada okunamayan öğe sayısı ayrıca gösterilir. **Eşleşmeyen** yalnız
 Kaynak, seçenekler veya kurallar/sıraları değişirse eski sonuçlar kaldırılır ve
 güncel değil uyarısı gösterilir. Sonuçlar anlık görüntüdür: uygulama dışından
 dosya/JSON değişikliklerini sürekli izleme yoktur. Diskte değişiklik yaptıysanız
-yeniden önizleme oluşturun. Bu ekran gerçek taşıma onayı veya yürütme ekranı değildir.
+yeniden önizleme oluşturun. Önizleme oluşturmak kendi başına dosya taşımaz.
+
+## Onaylı dosya taşıma
+
+Güncel önizlemede planlanan dosya varsa **Dosyaları taşı** etkinleşir. Düğme,
+planlanan, çakışmalı ve diğer atlanacak dosya sayılarını gösteren onay penceresi açar.
+Varsayılan cevap Hayır'dır. Vazgeçmek dosyaları veya hedef klasörleri değiştirmez.
+
+Onaylanan plan yeniden doğrulanır. Yalnızca aynı yerel sabit NTFS hacmi desteklenir;
+ağ/çıkarılabilir/farklı diskler, bağlantılar ve korumalı sistem/uygulama yolları
+reddedilir. Disk kökü kaynak veya hedef olamaz. Sistem/salt okunur kaynak dosyaları
+atlanır. 8.3 kısa adlar, `~` içeren adlar, 240 karakterden uzun yollar ve güvenilir
+fiziksel doğrulama yapılamayan yollar desteklenmez. Eksik hedef klasörler yalnızca
+onaydan sonra oluşturulur.
+
+İşlem sırasında kaynak ve kural sekmeleri ile taşıma/önizleme düğmeleri kilitlenir.
+Normal pencere kapatma, işlem bitene kadar engellenir. **Kalanları durdur** devam
+eden okumayı ve kalan işleri durdurur; o anda tamamlanmakta olan veya tamamlanan
+taşıma geri alınmaz. **Son taşıma sonuçları** sekmesinde **Taşındı**, **Atlandı**
+veya **Başarısız** durumları ve gerçek sayılar görünür. Sonuçların kaynak klasörü
+ve onaylanan önizleme sürümü ayrıca yazılır; yeni önizleme bu sonuçları silmez.
+Dosya listesi yenilenir. Aynı plan tekrar kullanılamaz; yeniden önizleme gerekir.
+
+**Geri alma yoktur.** Sonuçlar kalıcı geçmişe kaydedilmez. Algoritma ve kalan yarış
+durumları [taşıma belgesinde](tasima.md) açıklanır.
 
 ## Kayıt ve hata durumları
 
@@ -89,8 +113,8 @@ Eski tek kelime/uzantı içeren kurallar açılırken listelere dönüştürül�
 işlemi dosyayı değiştirmez; sonraki başarılı kayıtta `Keywords` ve `Extensions`
 listeleri yazılır. Kural kimliği, hedefi ve diğer koşulları korunur.
 
-Uygulama verileri, taranmak üzere seçilen klasörlere yazılmaz. Gerçek taşıma,
-geri alma ve işlem geçmişi mevcut özellikler arasında değildir.
+Uygulama verileri, taranmak üzere seçilen klasörlere yazılmaz. Geri alma ve işlem
+geçmişi mevcut özellikler arasında değildir. Kural JSON formatı taşımadan etkilenmez.
 
 ## Elle kontrol
 
@@ -115,3 +139,18 @@ geri alma ve işlem geçmişi mevcut özellikler arasında değildir.
 13. Kaynakla aynı hedefi ve kaynak içindeki bir hedefi deneyin; atlama nedenlerini okuyun.
 14. Önizlemeden sonra kuralı veya tarama seçeneklerini değiştirin; eski sonuçların
     kaldırıldığını ve yeniden önizleme gerektiğini kontrol edin.
+15. Güvenlik doğrulamasından sonra yalnızca kopya test dosyalarıyla taşıma deneyin:
+    önce Hayır diyerek değişiklik olmadığını, sonra Evet diyerek içeriklerin hedefe
+    geldiğini kontrol edin. Hedefte mevcut aynı adlı dosyanın korunmasını deneyin.
+16. Önizlemeden sonra kaynak kopyayı değiştirin veya kaldırın; taşımada atlandığını
+    kontrol edin. İşlem sonunda sonuçları, yenilenen dosya listesini ve yeni önizleme
+    zorunluluğunu doğrulayın. Gerçek kullanıcı dosyalarını ilk testte kullanmayın.
+
+17. Güvenlik doğrulamasından sonra yalnızca ayrı bir deneme klasöründeki kopyalarla
+    çoklu taşıma sırasında **Kalanları durdur** düğmesini deneyin. Tamamlananların
+    başarı sayısında kaldığını, kalanların atlandığını ve kaynak/kural sekmelerine
+    fare ve Ctrl+Tab ile geçilemediğini kontrol edin.
+18. Yeniden önizleme oluşturun veya kaynak değiştirin. Yeni planın ayrı tabloda,
+    önceki gerçek işlemlerin **Son taşıma sonuçları** bölümünde kaldığını doğrulayın.
+    Gerçek sistem klasörlerinde, SUBST eşlemelerinde veya junction oluşturarak manuel
+    deneme yapmayın; bu entegrasyonlar ayrıca izole ve yetkilendirilmiş ortam gerektirir.
