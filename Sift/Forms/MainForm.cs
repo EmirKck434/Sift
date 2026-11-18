@@ -15,13 +15,16 @@ public partial class MainForm : Form
     private CancellationTokenSource? scanCancellation;
     private int scanVersion;
     private readonly IRuleRepository ruleRepository;
+    private readonly IFileHistoryRepository historyRepository;
 
     public MainForm() : this(new JsonRuleRepository()) { }
 
-    public MainForm(IRuleRepository ruleRepository)
+    public MainForm(IRuleRepository ruleRepository, IFileHistoryRepository? historyRepository = null)
     {
         this.ruleRepository = ruleRepository;
+        this.historyRepository = historyRepository ?? new JsonFileHistoryRepository();
         InitializeComponent();
+        Shown += async (_, _) => await previewControl.InspectHistoryAsync();
         FormClosed += (_, _) => scanCancellation?.Cancel();
         Disposed += (_, _) => scanCancellation?.Cancel();
         FormClosing += (_, e) =>

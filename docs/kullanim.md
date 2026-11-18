@@ -99,8 +99,11 @@ veya **Başarısız** durumları ve gerçek sayılar görünür. Sonuçların ka
 ve onaylanan önizleme sürümü ayrıca yazılır; yeni önizleme bu sonuçları silmez.
 Dosya listesi yenilenir. Aynı plan tekrar kullanılamaz; yeniden önizleme gerekir.
 
-**Geri alma yoktur.** Sonuçlar kalıcı geçmişe kaydedilmez. Algoritma ve kalan yarış
-durumları [taşıma belgesinde](tasima.md) açıklanır.
+**Son taşıma sonuçları → İşlem geçmişi / Geri al** ile kalıcı kayıtları açın.
+Geri alınabilir satırları seçin ve açık onay verin. Dosya değişmişse veya eski yol
+doluysa işlem atlanır. Eksik eski üst klasör oluşturulmaz. Kapsam ve kesinti
+davranışı [geri alma belgesinde](geri-alma.md), taşıma sınırları
+[taşıma belgesinde](tasima.md) açıklanır.
 
 ## Kayıt ve hata durumları
 
@@ -113,8 +116,9 @@ Eski tek kelime/uzantı içeren kurallar açılırken listelere dönüştürül�
 işlemi dosyayı değiştirmez; sonraki başarılı kayıtta `Keywords` ve `Extensions`
 listeleri yazılır. Kural kimliği, hedefi ve diğer koşulları korunur.
 
-Uygulama verileri, taranmak üzere seçilen klasörlere yazılmaz. Geri alma ve işlem
-geçmişi mevcut özellikler arasında değildir. Kural JSON formatı taşımadan etkilenmez.
+Uygulama verileri, taranmak üzere seçilen klasörlere yazılmaz. İşlem geçmişi
+`%LocalAppData%\Sift\history.json` içinde saklanır. Bozuk/okunamayan geçmiş korunur;
+taşıma ve geri alma güvenli biçimde reddedilir. Kural JSON formatı değişmez.
 
 ## Elle kontrol
 

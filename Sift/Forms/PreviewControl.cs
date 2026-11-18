@@ -15,6 +15,7 @@ public sealed class PreviewControl : UserControl
     private readonly Button generateButton;
     private readonly Button moveButton;
     private readonly Button stopButton;
+    private readonly Button historyButton;
     private readonly DataGridView resultGrid;
     private readonly Label resultLabel;
     private readonly TextBox resultDetails;
@@ -160,11 +161,26 @@ public sealed class PreviewControl : UserControl
         resultLayout.Controls.Add(resultLabel, 0, 0);
         resultLayout.Controls.Add(resultGrid, 0, 1);
         resultLayout.Controls.Add(resultDetails, 0, 2);
+        historyButton = new EspressoButton { Text = "İşlem geçmişi / Geri al", AutoSize = true };
+        historyButton.Click += (_, _) =>
+        {
+            if (IsMoving) return;
+            using var historyForm = new FileHistoryForm(this.moveService.History,
+                value => { IsMoving = value; UpdateActionState(); MovementStateChanged?.Invoke(this, EventArgs.Empty); },
+                () => { InvalidatePreview("Geri alma işlemi denendi; dosya konumları değişmiş olabilir."); MoveCompleted?.Invoke(this, EventArgs.Empty); });
+            historyForm.ShowDialog(this);
+        };
+        var resultsShell = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2 };
+        resultsShell.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        resultsShell.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        resultsShell.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        resultsShell.Controls.Add(historyButton, 0, 0);
+        resultsShell.Controls.Add(resultLayout, 0, 1);
         resultTabs = new EspressoTabControl { Dock = DockStyle.Fill };
         var planTab = new TabPage("Önizleme planı");
         planTab.Controls.Add(grid);
         moveResultsTab = new TabPage("Son taşıma sonuçları");
-        moveResultsTab.Controls.Add(resultLayout);
+        moveResultsTab.Controls.Add(resultsShell);
         resultTabs.TabPages.AddRange([planTab, moveResultsTab]);
         var tableCard = new EspressoCard { Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 14) };
         tableCard.Controls.Add(resultTabs.CreateHost());
@@ -174,6 +190,31 @@ public sealed class PreviewControl : UserControl
         EspressoTheme.Apply(this);
         EspressoTheme.StyleButton(moveButton, primary: true);
         sourceLabel.ForeColor = summaryLabel.ForeColor = EspressoTheme.Muted;
+    }
+
+    internal async Task InspectHistoryAsync()
+    {
+        int inspectedVersion = version;
+        try
+        {
+            int pending = await Task.Run(() =>
+            {
+                using var session = moveService.History.Open();
+                int count = session.Entries.Count(e => e.State is FileHistoryState.MovePending or FileHistoryState.UndoPending);
+                new FileHistoryRecoveryService().Inspect(session);
+                return count;
+            });
+            if (IsDisposed || Disposing || IsMoving || inspectedVersion != version || lastMoveResult is not null) return;
+            if (pending > 0) resultLabel.Text = "Yarım işlem kayıtları değerlendirildi. İşlem geçmişi / Geri al düğmesinden sonuçlarını kontrol edin. Hiçbir dosya otomatik taşınmadı.";
+        }
+        catch (Exception ex) when (FileMoveService.IsHistoryError(ex))
+        {
+            if (IsDisposed || Disposing) return;
+            if (IsMoving || inspectedVersion != version || lastMoveResult is not null) return;
+            resultLabel.Text = "Geçmiş okunamadı; mevcut geçmiş korunuyor. Taşıma/geri alma geçmiş doğrulanmadan çalışmaz. " + ex.Message;
+            resultLabel.ForeColor = EspressoTheme.Error;
+            if (!IsMoving) stateLabel.Text = "Geçmiş hatası: Son taşıma sonuçları bölümündeki açıklamayı kontrol edin.";
+        }
     }
 
     private void AddColumn(string property, string title, int width) => grid.Columns.Add(new DataGridViewTextBoxColumn
@@ -335,6 +376,7 @@ public sealed class PreviewControl : UserControl
     private void UpdateActionState()
     {
         generateButton.Enabled = !IsMoving;
+        historyButton.Enabled = !IsMoving;
         stopButton.Enabled = IsMoving && moveCancellation is { IsCancellationRequested: false };
         moveButton.Enabled = !IsMoving && !IsStale && items.Any(i => i.Status == PreviewStatus.Planned)
             && items.Where(i => i.Status == PreviewStatus.Planned).All(i => i.SourceSnapshot?.Identity is not null);
@@ -370,7 +412,7 @@ public sealed class PreviewControl : UserControl
             int otherSkipped = approvedItems.Length - planned - conflicts;
             if (!confirmMove($"Taşınması planlanan: {planned:N0}\nÇakışmalı (taşınmayacak): {conflicts:N0}\nDiğer atlanacak: {otherSkipped:N0}\n\n"
                 + "Dosyalar yeniden doğrulanacak; değişen veya güvenli bulunmayan dosyalar taşınmayacak.\n"
-                + "Yalnızca aynı yerel sabit NTFS hacmi desteklenir. Bu sürümde geri alma yoktur.\n\nDosyaları gerçekten taşımak istiyor musunuz?")) return;
+                + "Yalnızca aynı yerel sabit NTFS hacmi desteklenir. Geri alma yalnızca geçmişi ve dosyası doğrulanabilen taşımalarda mümkündür.\n\nDosyaları gerçekten taşımak istiyor musunuz?")) return;
             if (IsDisposed || Disposing || approvedVersion != version || IsStale) return;
 
             string confirmedRules = await Task.Run(() => Fingerprint(repository.Load()));

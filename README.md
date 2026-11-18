@@ -36,10 +36,14 @@ kelime ve uzantı ekleyin. Aynı listedekiler OR, farklı koşullar AND mantığ
 Kurallar `%LocalAppData%\Sift\rules.json` altında saklanır.
 Kuralları **Yukarı/Aşağı** ile önceliklendirin; **Önizleme** sekmesinde
 **Önizlemeyi oluştur** ile eşleşmeleri ve çakışmaları görün. **Dosyaları taşı**
-yalnızca güncel planda ve onayla çalışır. Geri alma henüz yoktur.
+yalnızca güncel planda ve onayla çalışır. **Son taşıma sonuçları → İşlem geçmişi / Geri al**
+ile kayıtlı taşımaları görün, dosyaları seçin ve geri almayı ayrıca onaylayın.
+Geçmiş `%LocalAppData%\Sift\history.json` altında saklanır. Değişmiş dosya veya dolu
+eski konum geri alınmaz; eski sürümlerin kayıtsız taşımaları kapsama girmez.
 Hedef yolunu elle yazabilir veya klasör seçebilirsiniz; eksik hedef klasör yalnızca
 onaylı taşıma sırasında oluşturulur.
 
 - [Kullanım ve elle kontrol adımları](docs/kullanim.md)
 - [Sınıflar, teknik tercihler ve geliştirme](docs/gelistirme.md)
 - [Taşıma algoritması ve güvenlik sınırları](docs/tasima.md)
+- [Kalıcı geçmiş, güvenli geri alma ve kesinti davranışı](docs/geri-alma.md)

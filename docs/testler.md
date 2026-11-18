@@ -13,7 +13,7 @@ yanlış pozitif olduğunu kanıtlamaz. Aşağıdaki komutlar kullanım örneği
 
 Grup çalışma zamanında yüklenmez; `.csproj` içindeki koşullu `Compile` öğeleriyle
 seçilir. `EnableDefaultCompileItems=false` ile otomatik `.cs` toplama kapalıdır;
-ortak `Program`, `TestWorkspace`, `LogicTests`, `PreviewTests`, `IsolationTests` ve `MoveTests`
+ortak `Program`, `TestWorkspace`, `LogicTests`, `PreviewTests`, `IsolationTests`, `MoveTests` ve `UndoTests`
 açıkça listelenir. Yeni dosya, projeye açıkça eklenmeden derlenmez.
 Varsayılan derlemeye `UiTests`, `UiPreviewTests`, `VisualTests` ve
 `PermissionTests` dahil edilmez. `--visual` çalışma zamanı seçeneği kullanılmaz.
@@ -89,7 +89,13 @@ UI senaryoları otomatik kontrol edilse de klasör seçme ve silme onayı gibi m
 etkileşimler ayrıca [elle kontrol](kullanim.md#elle-kontrol) gerektirir.
 
 Taşıma testleri onaylı planları yalnızca `TestWorkspace` içindeki fixture'lara
-uygular. I/O adaptörü kaynak/hedef sınırlarını her mutasyonda doğrular ve üzerine
+uygular. Geri alma ve geçmiş kayıt testleri de aynı sınırlandırılmış adaptörleri
+kullanır; gerçek `%LocalAppData%` deposu yerine test kökündeki JSON ve oturum kilidi
+verilir. Geçmiş kilidinin süreçler arası Windows davranışı bu testlerle kanıtlanmaz.
+Test geçmişi `history-store` alt dizininde tutulur; kaynak klasörlerin üst dizinine
+konulmaz. Kaynak atalarındaki READ paylaşımı, o dizindeki JSON'un atomik
+değiştirilmesiyle çakışabilir. Üretimin ayrı uygulama verisi yerleşimi korunur.
+I/O adaptörü kaynak/hedef sınırlarını her mutasyonda doğrular ve üzerine
 yazmayı reddeder. Taşıma oturumu üretimdeki handle kilitlerini kullanır. Gerçek
 symlink/junction oluşturulmaz; bu durumlar kontrollü metadata ile verilir. Kimlik,
 takma ad, iptal sınırı ve eski sürüm sonuçları için regresyon kaynakları vardır.

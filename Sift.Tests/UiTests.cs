@@ -87,7 +87,7 @@ internal static partial class Program
 
     private static void TestScanUi(string root)
     {
-        using var form = new MainForm(files.RuleRepository(Path.Combine(root, "scan-ui-rules.json")));
+        using var form = new MainForm(files.RuleRepository(Path.Combine(root, "scan-ui-rules.json")), files.HistoryRepository());
         form.CreateControl();
         var pathBox = Field<TextBox>(form, "folderPathTextBox");
         var grid = Field<DataGridView>(form, "filesGrid");
@@ -139,7 +139,7 @@ internal static partial class Program
 
     private static void TestSortingUi(string root)
     {
-        using var form = new MainForm(files.RuleRepository(Path.Combine(root, "sort-ui-rules.json")));
+        using var form = new MainForm(files.RuleRepository(Path.Combine(root, "sort-ui-rules.json")), files.HistoryRepository());
         form.CreateControl();
         Field<List<FileItem>>(form, "currentFiles").AddRange(SortItems());
         Invoke(form, "BindSortedFiles");

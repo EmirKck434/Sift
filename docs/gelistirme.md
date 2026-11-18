@@ -11,12 +11,14 @@
 | `Forms/RuleValueListControl.cs` | Tek tek değer ekleme/kaldırma ve etiket gösterimi |
 | `Forms/RulesControl.cs` | Kural listesi ve kayıt işlemleri |
 | `Forms/PreviewControl.cs` | Asenkron önizleme, sayaçlar, sıralama ve güncellik durumu |
+| `Forms/FileHistoryForm.cs` | Kalıcı geçmiş, çoklu seçim, açık Undo onayı ve dosya bazlı sonuçlar |
 | `Models/FileItem.cs` | Dosya bilgileri ve görüntüleme boyutu |
 | `Models/ScanOptions.cs` | Tarama seçenekleri ve sonucu |
 | `Models/OrganizationRule.cs` | Kural verileri ve karşılaştırma türleri |
 | `Models/PreviewItem.cs` | Plan satırı, durum ve özet sonucu |
 | `Models/FileSnapshot.cs` | Kaynak boyut/zaman/öznitelik/SHA-256 ve fiziksel NTFS kimliği |
 | `Models/FileMoveResult.cs` | Onaylı istek ve satır bazında taşıma sonuçları |
+| `Models/FileHistoryEntry.cs` | Kalıcı işlem durumları, önce/sonra snapshot'ları ve Undo sonuçları |
 | `Services/FileListingService.cs` | Dosya sisteminden salt okunur tarama |
 | `Services/FileSortingService.cs` | Metin, bayt ve DateTime değerlerine göre sıralama |
 | `Services/RuleValues.cs` | Çoklu değer normalizasyonu ve eski alanların listelere dönüşümü |
@@ -26,11 +28,15 @@
 | `Services/PreviewPathService.cs` | Tam yol normalizasyonu ve bağlantı/üst klasör kontrolleri |
 | `Services/FileSnapshotService.cs` | Salt okunur, iptal edilebilir içerik özeti |
 | `Services/FileMoveService.cs` | Plan doğrulaması ve dosya bazında taşıma akışı |
+| `Services/FileUndoService.cs` | Geçmiş kimliklerinden açık onaylı geri alma |
+| `Services/FileHistoryRecoveryService.cs` | Yarım kayıtları gerçek dosya konumu/kimliği ile salt okunur değerlendirme |
 | `Services/IFileMoveStore.cs` | Testlerde sınırlandırılabilen taşıma I/O sözleşmesi |
 | `Services/WindowsFileSafety.cs` | Sabit Windows API, fiziksel yol/kimlik, NTFS ve bağlantı doğrulaması |
 | `Services/FileMoveStore.cs` | Doğrulanmış kaynak/hedef handle oturumu ve üzerine yazmasız rename |
 | `Data/IRuleRepository.cs` | Kural yükleme/kaydetme sözleşmesi |
 | `Data/JsonRuleRepository.cs` | JSON okuma ve kayıt |
+| `Data/IFileHistoryRepository.cs` | Özel kilitli geçmiş oturumu sözleşmesi |
+| `Data/JsonFileHistoryRepository.cs` | Doğrulanan JSON geçmişi, kalıcı niyet ve tamamlanma kaydı |
 | `Data/IJsonFileStore.cs` | JSON I/O adımlarının sözleşmesi |
 | `Data/JsonFileStore.cs` | Üretimde yeni geçici dosya yazma ve JSON girdisini değiştirme |
 
@@ -85,6 +91,10 @@
   disk/path/snapshot kontrolleri servistedir. `IFileMoveStore`, test mutasyonlarını
   geçici kökle sınırlar. Kural JSON formatı değişmez. Algoritma ve kalan riskler
   [taşıma belgesinde](tasima.md) açıklanır.
+- **Geri alma:** aynı doğrulanmış taşıma oturumu ters yönde kullanılır. Eski hedefin
+  fiziksel yolu ilk kayıtla, kaynak da taşıma sonrası snapshot ile karşılaştırılır.
+  Geçmiş bozulursa işlem engellenir; yarım kayıtlarda otomatik dosya taşıma yapılmaz.
+  Kilit ve kesinti sınırları [geri alma belgesinde](geri-alma.md) açıklanır.
 
 ## Otomatik testler
 

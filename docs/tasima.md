@@ -74,8 +74,10 @@
 - Hedefin son anda oluşması OS düzeyinde üzerine yazmasız rename hatasıdır; kaynak
   silinerek veya ad değiştirilerek telafi edilmez. Farklı hacimde kopyala-sil yapılmaz.
   Hata/iptal halinde oluşturulmuş boş hedef klasörler kalabilir; otomatik silinmez.
-- İşlem kalıcı geçmiş veya kurtarma günlüğü tutmaz. Zorla kapanma, güç kesintisi
-  veya disk hatasında sonuç ekranı tamamlanamayabilir. Undo bu aşamada yoktur.
+- Her gerçek taşıma öncesinde kalıcı niyet kaydı yazılır; rename sonrasında aynı
+  açık dosyadan snapshot alınır ve geçmiş tamamlanır. Son kayıt yazılamazsa gerçek
+  taşıma sonuçta gizlenmez; kalan işler durur. Güvenli geri alma, geçmiş deposunun
+  hata davranışı ve kesinti sınırları [geri alma belgesinde](geri-alma.md) açıklanır.
 - NTFS/handle kilidi/interop davranışları Windows üzerinde entegrasyon doğrulaması
   gerektirir. Normal bir dizinde kilit alınamaması bile dosyanın atlanmasına/başarısız
   sayılmasına neden olabilir; güvensiz geri dönüş yapılmaz.

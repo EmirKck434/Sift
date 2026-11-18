@@ -16,4 +16,7 @@ public interface IVerifiedFileMove : IDisposable
 {
     void EnsureDestinationFolder(CancellationToken cancellationToken);
     void Commit(CancellationToken cancellationToken);
+    bool IsCommitted { get; }
+    FileSnapshot CaptureCommittedSnapshot();
+    void RequireDestinationPhysicalPath(string expectedPath);
 }

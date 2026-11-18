@@ -8,6 +8,37 @@ namespace Sift.Tests;
 
 internal static partial class Program
 {
+    private static void TestUndoHistoryUi(string root)
+    {
+        var fixture = MoveFixture(root, "undo-ui.pdf");
+        var history = files.HistoryRepository(files.HistoryPath("undo-ui-history.json"));
+        CreateMoveService(history: history).Execute(Approved(fixture.SourceFolder, fixture.Item));
+        bool locked = false;
+        int confirmations = 0;
+        int completions = 0;
+        using var dialog = new FileHistoryForm(history, value => locked = value, () => completions++,
+            new FileUndoService(history, files.CreateMoveStore()),
+            new FileHistoryRecoveryService(files.CreateMoveStore(), path =>
+            {
+                files.EnsureOwnedPath(path);
+                return new FileSnapshotService().Capture(path);
+            }),
+            _ => { confirmations++; return false; });
+        dialog.CreateControl();
+        var loading = (Task)Invoke(dialog, "ReloadAsync")!;
+        PumpUntil(() => loading.IsCompleted);
+        loading.GetAwaiter().GetResult();
+        var grid = Field<DataGridView>(dialog, "grid");
+        grid.CurrentCell = grid.Rows[0].Cells[1];
+        grid.Rows[0].Selected = true;
+        var undoing = (Task)Invoke(dialog, "UndoAsync")!;
+        PumpUntil(() => undoing.IsCompleted);
+        undoing.GetAwaiter().GetResult();
+        Check(confirmations == 1 && completions == 0 && !locked, "Undo UI cancellation restores busy state and does not run service");
+        Check(files.FileExists(fixture.Item.DestinationPath) && !files.FileExists(fixture.Item.SourcePath), "Undo UI No preserves real fixture locations");
+        Check(Field<Button>(dialog, "reload").Enabled, "History reload available after cancelled confirmation");
+    }
+
     private static void TestPreviewUi(string root)
     {
         var source = files.CreateDirectory(Path.Combine(root, "preview-ui-source")).FullName;
@@ -16,7 +47,7 @@ internal static partial class Program
         var repo = files.RuleRepository(Path.Combine(root, "preview-ui-rules.json"));
         var rule = Rule(Path.Combine(root, "preview-ui-target"));
         repo.Save([rule]);
-        using var form = new MainForm(repo);
+        using var form = new MainForm(repo, files.HistoryRepository());
         form.CreateControl();
         var preview = Field<PreviewControl>(form, "previewControl");
         var grid = Field<DataGridView>(preview, "grid");
@@ -48,7 +79,7 @@ internal static partial class Program
         Check(preview.IsStale && grid.DataSource is null, "Source folder changes invalidate preview");
 
         using var blocking = new BlockingRuleRepository(repo);
-        using var concurrent = new PreviewControl(blocking);
+        using var concurrent = new PreviewControl(blocking, CreateMoveService());
         concurrent.SetSource(source, new());
         var older = (Task)Invoke(concurrent, "GeneratePreviewAsync")!;
         PumpUntil(() => blocking.Started.IsSet);
@@ -78,7 +109,7 @@ internal static partial class Program
         repository.Save([Rule(fixture.TargetFolder)]);
         var probe = new MoveStoreProbe(files.CreateMoveStore());
         int confirmations = 0;
-        using var cancelled = new PreviewControl(repository, new FileMoveService(probe), message =>
+        using var cancelled = new PreviewControl(repository, CreateMoveService(probe), message =>
         {
             confirmations++;
             Check(message.Contains("Çakışmalı") && message.Contains("atlanacak"), "Confirmation includes planned/conflict/skip counts");
@@ -102,7 +133,7 @@ internal static partial class Program
         task.GetAwaiter().GetResult();
         Check(confirmations == 1 && !moveButton.Enabled, "Stale preview cannot request confirmation or move");
 
-        using var changedRules = new PreviewControl(repository, new FileMoveService(probe), _ => { confirmations++; return true; });
+        using var changedRules = new PreviewControl(repository, CreateMoveService(probe), _ => { confirmations++; return true; });
         changedRules.CreateControl();
         changedRules.SetSource(fixture.SourceFolder, new());
         task = (Task)Invoke(changedRules, "GeneratePreviewAsync")!;
@@ -116,7 +147,7 @@ internal static partial class Program
         Check(changedRules.IsStale && confirmations == 1 && probe.Calls == 0, "External rule change invalidates plan before confirmation");
 
         repository.Save([Rule(fixture.TargetFolder)]);
-        using var changedDuringConfirmation = new PreviewControl(repository, new FileMoveService(probe), _ =>
+        using var changedDuringConfirmation = new PreviewControl(repository, CreateMoveService(probe), _ =>
         {
             var changed = Rule(fixture.TargetFolder);
             changed.Name = "Changed during confirmation";
@@ -143,7 +174,7 @@ internal static partial class Program
                 if (!release.Wait(TimeSpan.FromSeconds(15))) throw new IOException("Move test gate timed out.");
             }
         };
-        using var approved = new PreviewControl(repository, new FileMoveService(gated), _ => true);
+        using var approved = new PreviewControl(repository, CreateMoveService(gated), _ => true);
         approved.CreateControl();
         approved.SetSource(fixture.SourceFolder, new());
         task = (Task)Invoke(approved, "GeneratePreviewAsync")!;
@@ -184,7 +215,7 @@ internal static partial class Program
                 if (!release.Wait(TimeSpan.FromSeconds(15))) throw new IOException("Stop test gate timed out.");
             }
         };
-        using var preview = new PreviewControl(repository, new FileMoveService(probe), _ => true);
+        using var preview = new PreviewControl(repository, CreateMoveService(probe), _ => true);
         preview.CreateControl();
         preview.SetSource(fixture.SourceFolder, new());
         var generation = (Task)Invoke(preview, "GeneratePreviewAsync")!;
@@ -225,7 +256,7 @@ internal static partial class Program
                 if (!release.Wait(TimeSpan.FromSeconds(15))) throw new IOException("Move result test gate timed out.");
             }
         };
-        using var preview = new PreviewControl(repository, new FileMoveService(probe), _ => true);
+        using var preview = new PreviewControl(repository, CreateMoveService(probe), _ => true);
         preview.CreateControl();
         preview.SetSource(fixture.SourceFolder, new());
         var task = (Task)Invoke(preview, "GeneratePreviewAsync")!;
@@ -264,7 +295,7 @@ internal static partial class Program
         Check(!preview.IsStale && ((List<PreviewItem>)Field<DataGridView>(preview, "grid").DataSource!).Count == 0
             && ((List<FileMoveItem>)Field<DataGridView>(preview, "resultGrid").DataSource!).Count == 1, "Fresh preview and previous move results remain independent");
 
-        using var form = new MainForm(repository);
+        using var form = new MainForm(repository, files.HistoryRepository());
         form.CreateControl();
         var tabs = Descendants(form).OfType<TabControl>().Single(t => t.TabPages.Cast<TabPage>().Any(p => p.Text == "Dosyalar"));
         tabs.SelectedIndex = 2;

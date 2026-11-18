@@ -5,6 +5,9 @@ namespace Sift.Tests;
 
 internal static partial class Program
 {
+    private static FileMoveService CreateMoveService(IFileMoveStore? store = null, Sift.Data.IFileHistoryRepository? history = null)
+        => new FileMoveService(store ?? files.CreateMoveStore(), history ?? files.HistoryRepository());
+
     private static (string SourceFolder, string TargetFolder, PreviewItem Item) MoveFixture(string root, string name = "file.pdf")
     {
         string fixture = files.CreateDirectory(Path.Combine(root, "move-" + Guid.NewGuid().ToString("N"))).FullName;
@@ -25,7 +28,7 @@ internal static partial class Program
         TestMoveSafetyRegressions(root);
         TestNativeRenameFailureResults(root);
         TestAbsoluteMoveRegressions(root);
-        var service = new FileMoveService(files.CreateMoveStore());
+        var service = CreateMoveService(files.CreateMoveStore());
         var fixture = MoveFixture(root);
         var original = files.ReadAllText(fixture.Item.SourcePath);
         var result = service.Execute(Approved(fixture.SourceFolder, fixture.Item));
@@ -57,7 +60,7 @@ internal static partial class Program
         Check(service.Execute(Approved(fixture.SourceFolder, samePath)).SkippedCount == 1, "Same source and destination skipped");
 
         var probe = new MoveStoreProbe(files.CreateMoveStore());
-        var probedService = new FileMoveService(probe);
+        var probedService = CreateMoveService(probe);
         Check(probedService.Execute(new FileMoveRequest(fixture.SourceFolder, [fixture.Item], true, false)).SkippedCount == 1, "User cancellation skips all rows");
         Check(probedService.Execute(new FileMoveRequest(fixture.SourceFolder, [fixture.Item], false, true)).SkippedCount == 1, "Stale preview cannot move");
         Check(probe.Calls == 0, "No approval or stale preview causes no move-store I/O");
@@ -92,13 +95,13 @@ internal static partial class Program
         {
             AttributesOverride = path => string.Equals(path, fixture.Item.SourcePath, StringComparison.OrdinalIgnoreCase) ? FileAttributes.ReparsePoint : null
         };
-        Check(new FileMoveService(linked).Execute(Approved(fixture.SourceFolder, fixture.Item)).SkippedCount == 1 && linked.Moves == 0, "Source symlink/reparse point refused");
+        Check(CreateMoveService(linked).Execute(Approved(fixture.SourceFolder, fixture.Item)).SkippedCount == 1 && linked.Moves == 0, "Source symlink/reparse point refused");
         linked = new MoveStoreProbe(files.CreateMoveStore())
         {
             AttributesOverride = path => string.Equals(path, fixture.TargetFolder, StringComparison.OrdinalIgnoreCase)
                 ? FileAttributes.Directory | FileAttributes.ReparsePoint : null
         };
-        Check(new FileMoveService(linked).Execute(Approved(fixture.SourceFolder, fixture.Item)).SkippedCount == 1 && linked.Moves == 0, "Target junction/mount point refused");
+        Check(CreateMoveService(linked).Execute(Approved(fixture.SourceFolder, fixture.Item)).SkippedCount == 1 && linked.Moves == 0, "Target junction/mount point refused");
 
         string directory = files.CreateDirectory(Path.Combine(fixture.SourceFolder, "folder.pdf")).FullName;
         invalid = fixture.Item with { SourcePath = directory, FileName = "folder.pdf", DestinationPath = Path.Combine(fixture.TargetFolder, "folder.pdf") };
@@ -111,7 +114,7 @@ internal static partial class Program
         {
             BeforeMove = (source, _) => { if (Path.GetFileName(source) == "fail.pdf") throw new IOException("Simulated file lock."); }
         };
-        result = new FileMoveService(failing).Execute(Approved(partial.SourceFolder, partialPlan));
+        result = CreateMoveService(failing).Execute(Approved(partial.SourceFolder, partialPlan));
         Check(result.FailedCount == 1 && result.MovedCount == 1, "One failure does not stop other files");
         Check(files.FileExists(Path.Combine(partial.SourceFolder, "fail.pdf")), "Failed source preserved");
         Check(files.ReadAllText(Path.Combine(partial.TargetFolder, "success.pdf")) == "success", "Other source moved safely");
@@ -121,7 +124,7 @@ internal static partial class Program
         {
             BeforeMove = (_, destination) => files.WriteAllText(destination, "appeared after check")
         };
-        result = new FileMoveService(racing).Execute(Approved(race.SourceFolder, race.Item));
+        result = CreateMoveService(racing).Execute(Approved(race.SourceFolder, race.Item));
         Check(result.FailedCount == 1 && files.FileExists(race.Item.SourcePath), "Target race preserves source");
         Check(files.ReadAllText(race.Item.DestinationPath) == "appeared after check", "No-overwrite holds if target appears after final check");
     }
@@ -129,7 +132,7 @@ internal static partial class Program
     private static void TestMoveSafetyRegressions(string root)
     {
         var fixture = MoveFixture(root);
-        var service = new FileMoveService(files.CreateMoveStore());
+        var service = CreateMoveService(files.CreateMoveStore());
         var identity = fixture.Item.SourceSnapshot!.Identity!;
         var missingIdentity = fixture.Item with { SourceSnapshot = fixture.Item.SourceSnapshot! with { Identity = null } };
         Check(service.Execute(Approved(fixture.SourceFolder, missingIdentity)).SkippedCount == 1, "Missing physical identity refuses move");
@@ -143,14 +146,14 @@ internal static partial class Program
         var aliasProbe = new MoveStoreProbe(files.CreateMoveStore());
         string alias = Path.Combine(fixture.SourceFolder, "PROGRA~1");
         var aliased = fixture.Item with { TargetFolder = alias, DestinationPath = Path.Combine(alias, fixture.Item.FileName) };
-        Check(new FileMoveService(aliasProbe).Execute(Approved(fixture.SourceFolder, aliased)).SkippedCount == 1
+        Check(CreateMoveService(aliasProbe).Execute(Approved(fixture.SourceFolder, aliased)).SkippedCount == 1
             && aliasProbe.Calls == 0, "8.3/tilde alias rejected before disk access");
         Check(files.FileExists(fixture.Item.SourcePath) && !files.DirectoryExists(fixture.TargetFolder), "Identity rejection creates no folders");
         var unavailable = new MoveStoreProbe(files.CreateMoveStore())
         {
             BeforeOpen = () => throw new NotSupportedException("Simulated physical path API failure.")
         };
-        Check(new FileMoveService(unavailable).Execute(Approved(fixture.SourceFolder, fixture.Item)).SkippedCount == 1
+        Check(CreateMoveService(unavailable).Execute(Approved(fixture.SourceFolder, fixture.Item)).SkippedCount == 1
             && unavailable.Moves == 0 && files.FileExists(fixture.Item.SourcePath), "Physical validation failure has no unsafe move fallback");
 
         bool replacementBlocked = false;
@@ -162,14 +165,14 @@ internal static partial class Program
                 catch (IOException) { replacementBlocked = true; }
             }
         };
-        var result = new FileMoveService(locked).Execute(Approved(fixture.SourceFolder, fixture.Item));
+        var result = CreateMoveService(locked).Execute(Approved(fixture.SourceFolder, fixture.Item));
         Check(replacementBlocked && result.MovedCount == 1, "Source replacement blocked while validated handle is retained");
         Check(files.ReadAllText(fixture.Item.DestinationPath).StartsWith("original contents:"), "Verified source object is moved");
 
         fixture = MoveFixture(root);
         using var beforeCommit = new CancellationTokenSource();
         var stopping = new MoveStoreProbe(files.CreateMoveStore()) { BeforeMove = (_, _) => beforeCommit.Cancel() };
-        result = new FileMoveService(stopping).Execute(Approved(fixture.SourceFolder, fixture.Item), beforeCommit.Token);
+        result = CreateMoveService(stopping).Execute(Approved(fixture.SourceFolder, fixture.Item), beforeCommit.Token);
         Check(result.WasCancelled && result.MovedCount == 0 && result.SkippedCount == 1
             && files.FileExists(fixture.Item.SourcePath), "Cancellation at commit boundary prevents rename");
 
@@ -178,14 +181,14 @@ internal static partial class Program
         var plan = new PreviewService().Create(fixture.SourceFolder, new(), [Rule(fixture.TargetFolder)]).Items.ToArray();
         using var afterCommit = new CancellationTokenSource();
         var lateStop = new MoveStoreProbe(files.CreateMoveStore()) { AfterMove = (_, _) => afterCommit.Cancel() };
-        result = new FileMoveService(lateStop).Execute(Approved(fixture.SourceFolder, plan), afterCommit.Token);
+        result = CreateMoveService(lateStop).Execute(Approved(fixture.SourceFolder, plan), afterCommit.Token);
         Check(result.WasCancelled && result.MovedCount == 1 && result.SkippedCount == 1, "Cancellation after successful rename retains actual success and stops remaining rows");
         Check(files.FileExists(result.Items.Single(i => i.Status == FileMoveStatus.Moved).Plan.DestinationPath), "Late cancellation does not claim completed move was skipped");
     }
 
     private static void TestAbsoluteMoveRegressions(string root)
     {
-        var service = new FileMoveService(files.CreateMoveStore());
+        var service = CreateMoveService(files.CreateMoveStore());
         var existing = MoveFixture(root, "ders-öğrenci.pdf");
         files.CreateDirectory(existing.TargetFolder);
         var result = service.Execute(Approved(existing.SourceFolder, existing.Item));
@@ -224,7 +227,7 @@ internal static partial class Program
                 BeforeMove = (_, _) => throw new IOException($"Simulated native rename failure: {code}.",
                     new System.ComponentModel.Win32Exception(code))
             };
-            var result = new FileMoveService(probe).Execute(Approved(fixture.SourceFolder, fixture.Item));
+            var result = CreateMoveService(probe).Execute(Approved(fixture.SourceFolder, fixture.Item));
             Check(result.FailedCount == 1 && result.MovedCount == 0 && probe.Moves == 0,
                 $"Native error {code} cannot become success or use a fallback");
             Check(files.ReadAllText(fixture.Item.SourcePath) == original && !files.FileExists(fixture.Item.DestinationPath),
@@ -252,6 +255,9 @@ internal static partial class Program
         }
         private sealed class ProbedMove(MoveStoreProbe owner, IVerifiedFileMove inner, string source, string destination) : IVerifiedFileMove
         {
+            public bool IsCommitted => inner.IsCommitted;
+            public FileSnapshot CaptureCommittedSnapshot() => inner.CaptureCommittedSnapshot();
+            public void RequireDestinationPhysicalPath(string expectedPath) => inner.RequireDestinationPhysicalPath(expectedPath);
             public void EnsureDestinationFolder(CancellationToken token) { owner.Calls++; inner.EnsureDestinationFolder(token); }
             public void Commit(CancellationToken token)
             {

@@ -2,7 +2,7 @@ using System.Text;
 
 namespace Sift.Data;
 
-public sealed class JsonFileStore : IJsonFileStore
+public sealed class JsonFileStore(bool flushToDisk = false) : IJsonFileStore
 {
     public string ReadAllText(string path) => File.ReadAllText(path);
     public void CreateDirectory(string path) => Directory.CreateDirectory(path);
@@ -13,8 +13,9 @@ public sealed class JsonFileStore : IJsonFileStore
         using var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
         try
         {
-            using var writer = new StreamWriter(stream, new UTF8Encoding(false), bufferSize: 1024, leaveOpen: true);
-            writer.Write(contents);
+            using (var writer = new StreamWriter(stream, new UTF8Encoding(false), bufferSize: 1024, leaveOpen: true))
+                writer.Write(contents);
+            if (flushToDisk) stream.Flush(flushToDisk: true);
         }
         catch
         {

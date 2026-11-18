@@ -25,6 +25,7 @@ public sealed class FileMoveStore : IFileMoveStore
         private readonly WindowsFileSafety.DirectoryChain targetParents;
         private readonly SafeFileHandle sourceHandle;
         private bool committed;
+        public bool IsCommitted => committed;
 
         public VerifiedMove(string source, string destination, string sourceFolder, FileSnapshot expected, CancellationToken token)
         {
@@ -76,6 +77,12 @@ public sealed class FileMoveStore : IFileMoveStore
             string physical = targetParents.Last.PhysicalPath;
             foreach (string missing in targetParents.Missing) physical += "\\" + Path.GetFileName(missing);
             return physical + "\\" + Path.GetFileName(destination);
+        }
+
+        public void RequireDestinationPhysicalPath(string expectedPath)
+        {
+            if (!ProjectedTarget().Equals(expectedPath, StringComparison.Ordinal))
+                throw new IOException("Geri alma hedefinin fiziksel yolu ilk taşıma kaydıyla uyuşmuyor.");
         }
 
         private static void RejectProtectedPhysical(string physical)
@@ -145,6 +152,11 @@ public sealed class FileMoveStore : IFileMoveStore
             sourceHandle.Dispose();
             targetParents.Dispose();
             sourceParents.Dispose();
+        }
+        public FileSnapshot CaptureCommittedSnapshot()
+        {
+            if (!committed) throw new InvalidOperationException("Taşıma henüz tamamlanmadı.");
+            return FileSnapshotService.Capture(sourceHandle, destination, CancellationToken.None, targetParents.Last.PhysicalPath);
         }
         private static FileAttributes? GetAttributesIfPresent(string path) => PreviewPathService.GetAttributesIfPresent(path);
     }

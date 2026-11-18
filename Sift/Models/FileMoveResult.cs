@@ -4,7 +4,7 @@ public enum FileMoveStatus { Moved, Skipped, Failed }
 
 public sealed record FileMoveRequest(string SourceFolder, IReadOnlyList<PreviewItem> Items, bool IsPreviewCurrent, bool IsConfirmed);
 
-public sealed record FileMoveItem(PreviewItem Plan, FileMoveStatus Status, string Detail)
+public sealed record FileMoveItem(PreviewItem Plan, FileMoveStatus Status, string Detail, Guid? HistoryId = null)
 {
     public string FileName => Plan.FileName;
     public string CurrentLocation => Plan.CurrentLocation;

@@ -231,6 +231,33 @@ internal sealed class TestWorkspace
 
     public IFileMoveStore CreateMoveStore() => new WorkspaceMoveStore(this);
 
+    private readonly HashSet<string> historyLeases = new(StringComparer.OrdinalIgnoreCase);
+    public string HistoryPath(string name)
+    {
+        if (Path.GetFileName(name) != name) throw new InvalidOperationException("Geçmiş adı klasör içeremez.");
+        // Kaynak atası üzerinde tutulan READ dizin kilidi JSON rename'iyle çakışır.
+        // Üretimdeki uygulama verisi gibi, kaynaklardan ayrı bir alt dizin kullan.
+        string folder = CreateDirectory(Path.Combine(Root, "history-store")).FullName;
+        return EnsureOwnedPath(Path.Combine(folder, name));
+    }
+    public IFileHistoryRepository HistoryRepository(string? path = null)
+    {
+        string owned = EnsureOwnedPath(path ?? HistoryPath("history.json"));
+        return new JsonFileHistoryRepository(owned, CreateJsonFileStore(), () =>
+        {
+            EnsureOwnedPath(owned);
+            lock (historyLeases)
+                if (!historyLeases.Add(owned)) throw new IOException("Test geçmiş oturumu zaten açık.");
+            return new HistoryLease(() => { lock (historyLeases) historyLeases.Remove(owned); });
+        });
+    }
+
+    private sealed class HistoryLease(Action release) : IDisposable
+    {
+        private bool disposed;
+        public void Dispose() { if (!disposed) { disposed = true; release(); } }
+    }
+
     private sealed class WorkspaceMoveStore(TestWorkspace workspace) : IFileMoveStore
     {
         public FileAttributes? GetAttributes(string path)
@@ -266,6 +293,13 @@ internal sealed class TestWorkspace
 
         private sealed class WorkspaceMove(TestWorkspace workspace, IVerifiedFileMove inner, string source, string destination) : IVerifiedFileMove
         {
+            public bool IsCommitted => inner.IsCommitted;
+            public FileSnapshot CaptureCommittedSnapshot()
+            {
+                workspace.CheckFile(destination, mustExist: true);
+                return inner.CaptureCommittedSnapshot();
+            }
+            public void RequireDestinationPhysicalPath(string expectedPath) => inner.RequireDestinationPhysicalPath(expectedPath);
             public void EnsureDestinationFolder(CancellationToken token)
             {
                 token.ThrowIfCancellationRequested();
@@ -294,8 +328,9 @@ internal sealed class TestWorkspace
         public void CreateDirectory(string path) => workspace.CreateDirectory(path);
         public void WriteNewText(string path, string contents) => workspace.WriteNew(path, stream =>
         {
-            using var writer = new StreamWriter(stream, new UTF8Encoding(false), bufferSize: 1024, leaveOpen: true);
-            writer.Write(contents);
+            using (var writer = new StreamWriter(stream, new UTF8Encoding(false), bufferSize: 1024, leaveOpen: true))
+                writer.Write(contents);
+            ((FileStream)stream).Flush(flushToDisk: true);
         });
         public void ReplaceFile(string source, string destination) => workspace.ReplaceFile(source, destination);
         public void DeleteIfExists(string path) => workspace.DeleteIfExists(path);

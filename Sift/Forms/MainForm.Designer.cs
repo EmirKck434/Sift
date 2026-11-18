@@ -164,7 +164,7 @@ partial class MainForm
         var rulesControl = new RulesControl(ruleRepository) { Dock = DockStyle.Fill };
         rulesTab.Controls.Add(rulesControl);
         var previewTab = new TabPage("Önizleme");
-        previewControl = new PreviewControl(ruleRepository) { Dock = DockStyle.Fill };
+        previewControl = new PreviewControl(ruleRepository, new Sift.Services.FileMoveService(history: historyRepository)) { Dock = DockStyle.Fill };
         previewTab.Controls.Add(previewControl);
         previewControl.MovementStateChanged += (_, _) =>
         {
