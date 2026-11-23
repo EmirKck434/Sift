@@ -48,6 +48,7 @@ internal static partial class Program
             TestJson(root);
             RulesProtectionTests.Run(Check);
             ExitConfirmationTests.Run(Check);
+            MoveResultReliabilityTests.Run(Check);
             TestMultipleValues(root);
             TestLegacyJson(root);
             TestSorting();

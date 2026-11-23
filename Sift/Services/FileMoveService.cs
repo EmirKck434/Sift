@@ -84,6 +84,8 @@ public sealed class FileMoveService
             FileHistoryEntry? entry = null;
             IVerifiedFileMove? active = null;
             bool writingHistory = false;
+            bool finalVerificationCompleted = false;
+            bool finalHistorySaved = false;
             try
             {
                 if (duplicateSources.Contains(PathKey(item.SourcePath)) || duplicateDestinations.Contains(PathKey(item.DestinationPath)))
@@ -117,18 +119,32 @@ public sealed class FileMoveService
                 var after = operation.CaptureCommittedSnapshot();
                 if (!SameObjectAndContents(entry.Before, after))
                     throw new IOException("The file's identity or contents after the move do not match the original record.");
+                finalVerificationCompleted = true;
                 writingHistory = true;
                 session.Save(entry with { After = after, State = FileHistoryState.Moved, UpdatedUtc = DateTime.UtcNow,
                     Detail = "The file was moved. Its identity and contents were verified through the open handle." });
                 writingHistory = false;
-                results.Add(new FileMoveItem(item, FileMoveStatus.Moved, "File moved to the destination. Nothing was overwritten; history was saved.", entry.Id));
+                finalHistorySaved = true;
+                results.Add(new FileMoveItem(item, FileMoveStatus.Moved, "File moved to the destination. Nothing was overwritten; history was saved.", entry.Id,
+                    FileMoveCompletion.Verified));
             }
             catch (Exception ex) when (active?.IsCommitted == true)
             {
                 historyBlocked = true;
                 stopReason = FileMoveStopReason.VerificationIncomplete;
+                var completion = finalHistorySaved ? FileMoveCompletion.Unknown
+                    : finalVerificationCompleted ? FileMoveCompletion.HistoryIncomplete : FileMoveCompletion.VerificationIncomplete;
+                string detail = completion switch
+                {
+                    FileMoveCompletion.HistoryIncomplete => "The file was moved and its identity and SHA-256 were verified, but the final history record could not be saved.",
+                    FileMoveCompletion.VerificationIncomplete => "The file was moved, but its final identity and SHA-256 verification did not complete successfully.",
+                    _ => "The file was moved, but operation cleanup did not complete successfully."
+                };
+                // Dispose can fail after the success row was added; retain one result per file.
+                if (results.Count > 0 && ReferenceEquals(results[^1].Plan, item)) results.RemoveAt(results.Count - 1);
                 results.Add(new FileMoveItem(item, FileMoveStatus.Moved,
-                    "The file was moved, but final verification or history saving did not complete. Automatic Undo is disabled; reload history. " + ex.Message, entry?.Id));
+                    detail + " Undo availability is not confirmed. Open History / Undo for review before taking further action. " + ex.Message,
+                    entry?.Id, completion));
             }
             catch (Exception ex) when (writingHistory && IsHistoryError(ex))
             {

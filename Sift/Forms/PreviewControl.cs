@@ -151,6 +151,12 @@ public sealed class PreviewControl : UserControl
         };
         foreach (DataGridViewColumn column in grid.Columns)
             resultGrid.Columns.Add((DataGridViewColumn)column.Clone());
+        resultGrid.CellFormatting += (_, e) =>
+        {
+            if (e.RowIndex < 0 || resultGrid.Rows[e.RowIndex].DataBoundItem is not FileMoveItem item) return;
+            if (item.IsCompletionIncomplete) e.CellStyle!.ForeColor = EspressoTheme.Warning;
+            else if (item.Status == FileMoveStatus.Failed) e.CellStyle!.ForeColor = EspressoTheme.Error;
+        };
         resultGrid.ColumnHeaderMouseClick += (_, e) =>
         {
             if (e.ColumnIndex < 0 || e.Button != MouseButtons.Left) return;
@@ -389,10 +395,20 @@ public sealed class PreviewControl : UserControl
         resultGrid.DataSource = ordered.ThenBy(i => i.Plan.SourcePath, StringComparer.CurrentCultureIgnoreCase).ToList();
         resultGrid.ClearSelection();
         resultGrid.CurrentCell = null;
-        // Başarısız dosyanın açıklaması en sağdaki sütun görünmese de ilk anda okunabilsin.
-        var firstDetail = lastMoveResult.Items.FirstOrDefault(i => i.Status == FileMoveStatus.Failed)
-            ?? lastMoveResult.Items.FirstOrDefault();
-        if (firstDetail is not null) ShowMoveDetails(firstDetail);
+        var firstDetail = MoveResultPresenter.Create(lastMoveResult).AttentionItem;
+        if (firstDetail is not null)
+        {
+            foreach (DataGridViewRow row in resultGrid.Rows)
+            {
+                if (!ReferenceEquals(row.DataBoundItem, firstDetail)) continue;
+                resultGrid.CurrentCell = row.Cells[0];
+                row.Selected = true;
+                if (resultGrid.IsHandleCreated && resultGrid.Visible && !row.Displayed)
+                    resultGrid.FirstDisplayedScrollingRowIndex = row.Index;
+                break;
+            }
+            ShowMoveDetails(firstDetail);
+        }
         else resultDetails.Text = "No operation results to display.";
         foreach (DataGridViewColumn column in resultGrid.Columns)
         {
@@ -473,21 +489,21 @@ public sealed class PreviewControl : UserControl
             // Tamamlanan gerçek işlemler, önizleme değişse bile kendi bağlamında görünür kalır.
             lastMoveResult = result;
             BindMoveResults();
-            string counts = $"Moved: {result.MovedCount:N0} • Skipped: {result.SkippedCount:N0} • Failed: {result.FailedCount:N0}";
+            var presentation = MoveResultPresenter.Create(result);
+            string counts = presentation.Counts;
             bool sameVersion = approvedVersion == version;
             resultLabel.Text = $"Source: {approvedSource}\nApproved preview version: {approvedVersion} • "
-                + (result.WasCancelled ? "Stop requested. Completed moves have not been undone. " : "Operation completed. ")
-                + counts + (sameVersion ? "" : "\nThese results belong to an earlier plan and do not change the current preview.");
+                + presentation.Message + "\n" + counts + "\n" + presentation.UndoNotice
+                + (sameVersion ? "" : "\nThese results belong to an earlier plan and do not change the current preview.");
+            resultLabel.ForeColor = presentation.HasWarning ? EspressoTheme.Warning : EspressoTheme.Text;
             moveResultsTab.Text = UiText.LastMoveResults;
             if (sameVersion)
             {
                 items = [];
                 grid.DataSource = null;
                 resultTabs.SelectedTab = moveResultsTab;
-                stateLabel.Text = result.WasCancelled
-                    ? "Stopped. Check the operation results; completed moves have not been undone."
-                    : "Move complete. See Last Move Results. Generate a new preview before moving more files.";
-                stateLabel.ForeColor = result.FailedCount > 0 ? EspressoTheme.Error : ForeColor;
+                stateLabel.Text = presentation.Message;
+                stateLabel.ForeColor = presentation.HasWarning ? EspressoTheme.Warning : ForeColor;
                 summaryLabel.Text = counts;
             }
             else moveResultsTab.Text = "Last Move Results (Previous Plan)";
