@@ -53,6 +53,7 @@ internal static partial class Program
             TestPriorityPersistence(root);
             TestFileMoves(root);
             TestUndo(root);
+            TestAutomaticOrganization(root);
             const string group = "Logic";
 #endif
             Console.WriteLine($"PASS [{group}]: {passed} assertions. Temporary workspace: {root}");

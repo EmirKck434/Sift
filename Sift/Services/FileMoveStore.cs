@@ -131,7 +131,7 @@ public sealed class FileMoveStore : IFileMoveStore
             targetParents.Missing.Clear();
         }
 
-        public void Commit(CancellationToken token)
+        public void Commit(CancellationToken token, Action? beforeRename = null)
         {
             if (committed || targetParents.Missing.Count != 0) throw new InvalidOperationException("Taşıma oturumu hazır değil veya zaten kullanıldı.");
             if (FileSnapshotService.Capture(sourceHandle, source, token, sourceParents.Last.PhysicalPath) != expected)
@@ -143,6 +143,8 @@ public sealed class FileMoveStore : IFileMoveStore
                 || !WindowsFileSafety.Volume(expected.Identity.PhysicalPath).Equals(WindowsFileSafety.Volume(target), StringComparison.Ordinal))
                 throw new NotSupportedException("Fiziksel kaynak/hedef doğrulanamadı.");
             // Kaynak yeniden açılmaz. Hedef yolunu açık dizin handle'ından WindowsFileSafety türetir.
+            beforeRename?.Invoke();
+            token.ThrowIfCancellationRequested();
             WindowsFileSafety.Rename(sourceHandle, targetParents.Last, Path.GetFileName(destination), token);
             committed = true; // Başarıdan sonra iptal kontrolü yok: tamamlanan işlemi atlandı diye raporlamayız.
         }

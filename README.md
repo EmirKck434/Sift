@@ -43,7 +43,13 @@ eski konum geri alınmaz; eski sürümlerin kayıtsız taşımaları kapsama gir
 Hedef yolunu elle yazabilir veya klasör seçebilirsiniz; eksik hedef klasör yalnızca
 onaylı taşıma sırasında oluşturulur.
 
+**Otomatik Düzenleme** ekranında klasör seçip **Başlat** ile bu oturumdaki yeni
+dosyalar için açık onay verebilirsiniz. Başlangıç dosyaları ve alt klasörler işlenmez.
+Hazır bulunan yeni dosyalar aktif kurallarla taşınır; geçmişte **Otomatik** olarak
+görünür. Özellik her açılışta kapalıdır; yalnızca Sift açıkken çalışır.
+
 - [Kullanım ve elle kontrol adımları](docs/kullanim.md)
 - [Sınıflar, teknik tercihler ve geliştirme](docs/gelistirme.md)
 - [Taşıma algoritması ve güvenlik sınırları](docs/tasima.md)
 - [Kalıcı geçmiş, güvenli geri alma ve kesinti davranışı](docs/geri-alma.md)
+- [Otomatik izleme, dosya hazırlığı ve durdurma davranışı](docs/otomatik-duzenleme.md)

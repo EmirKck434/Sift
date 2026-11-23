@@ -16,6 +16,7 @@ public partial class MainForm : Form
     private int scanVersion;
     private readonly IRuleRepository ruleRepository;
     private readonly IFileHistoryRepository historyRepository;
+    private bool closingAfterWatchStop;
 
     public MainForm() : this(new JsonRuleRepository()) { }
 
@@ -27,18 +28,30 @@ public partial class MainForm : Form
         Shown += async (_, _) => await previewControl.InspectHistoryAsync();
         FormClosed += (_, _) => scanCancellation?.Cancel();
         Disposed += (_, _) => scanCancellation?.Cancel();
-        FormClosing += (_, e) =>
+        FormClosing += async (_, e) =>
         {
-            if (!previewControl.IsMoving) return;
-            e.Cancel = true;
-            MessageBox.Show(this, "Taşıma hazırlanıyor veya sürüyor. Pencereyi kapatmadan önce işlemin bitmesini bekleyin.",
-                "İşlem sürüyor", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            if (previewControl.IsMoving)
+            {
+                e.Cancel = true;
+                MessageBox.Show(this, "Taşıma veya geri alma sürüyor. Pencereyi kapatmadan önce işlemin bitmesini bekleyin.",
+                    "İşlem sürüyor", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            if (automaticControl.State is AutomaticState.Starting or AutomaticState.Watching or AutomaticState.Stopping)
+            {
+                e.Cancel = true;
+                if (closingAfterWatchStop) return;
+                closingAfterWatchStop = true;
+                await automaticControl.StopAsync("Pencere kapatılıyor; izleme ve bekleyen işler durduruldu.");
+                closingAfterWatchStop = false;
+                if (!IsDisposed) Close();
+            }
         };
     }
 
     private async void SelectFolderButton_Click(object? sender, EventArgs e)
     {
-        if (previewControl.IsMoving) return;
+        if (previewControl.IsMoving || automaticControl.IsMovingFile) return;
         using var dialog = new FolderBrowserDialog
         {
             Description = "Dosyalarını listelemek istediğiniz klasörü seçin.",
@@ -49,7 +62,7 @@ public partial class MainForm : Form
         if (dialog.ShowDialog(this) != DialogResult.OK)
             return;
 
-        if (previewControl.IsMoving) return;
+        if (previewControl.IsMoving || automaticControl.IsMovingFile) return;
 
         folderPathTextBox.Text = dialog.SelectedPath;
         await RefreshFilesAsync();
@@ -57,7 +70,7 @@ public partial class MainForm : Form
 
     private async void ScanOptions_Changed(object? sender, EventArgs e)
     {
-        if (previewControl.IsMoving) return;
+        if (previewControl.IsMoving || automaticControl.IsMovingFile) return;
         UpdatePreviewSource();
         await RefreshFilesAsync();
     }

@@ -11,6 +11,7 @@ partial class MainForm
     private CheckBox showHiddenCheckBox = null!;
     private CheckBox includeSubfoldersCheckBox = null!;
     private PreviewControl previewControl = null!;
+    private AutoOrganizeControl automaticControl = null!;
 
     private void InitializeComponent()
     {
@@ -80,8 +81,8 @@ partial class MainForm
         listLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         listLayout.Controls.Add(new Label { Text = "Dosya listesi", AutoSize = true, Margin = new Padding(0, 0, 0, 12) }, 0, 0);
         var optionsPanel = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Margin = new Padding(0, 0, 0, 10) };
-        showHiddenCheckBox = new CheckBox { Text = "Gizli ve sistem dosyalarını göster", AutoSize = true };
-        includeSubfoldersCheckBox = new CheckBox { Text = "Alt klasörleri tara", AutoSize = true };
+        showHiddenCheckBox = new EspressoCheckBox { Text = "Gizli ve sistem dosyalarını göster", AutoSize = true };
+        includeSubfoldersCheckBox = new EspressoCheckBox { Text = "Alt klasörleri tara", AutoSize = true };
         showHiddenCheckBox.CheckedChanged += ScanOptions_Changed;
         includeSubfoldersCheckBox.CheckedChanged += ScanOptions_Changed;
         optionsPanel.Controls.AddRange([showHiddenCheckBox, includeSubfoldersCheckBox]);
@@ -156,7 +157,8 @@ partial class MainForm
         tabs.Selecting += (_, e) =>
         {
             // TabPage.Enabled sekme seçimini engellemez (fare, klavye ve programatik seçim).
-            if (previewControl is not null && previewControl.IsMoving) e.Cancel = true;
+            if ((previewControl is not null && previewControl.IsMoving)
+                || (automaticControl is not null && automaticControl.IsMovingFile)) e.Cancel = true;
         };
         var filesTab = new TabPage("Dosyalar");
         filesTab.Controls.Add(layout);
@@ -164,20 +166,40 @@ partial class MainForm
         var rulesControl = new RulesControl(ruleRepository) { Dock = DockStyle.Fill };
         rulesTab.Controls.Add(rulesControl);
         var previewTab = new TabPage("Önizleme");
-        previewControl = new PreviewControl(ruleRepository, new Sift.Services.FileMoveService(history: historyRepository)) { Dock = DockStyle.Fill };
+        automaticControl = new AutoOrganizeControl(ruleRepository, historyRepository);
+        previewControl = new PreviewControl(ruleRepository, new Sift.Services.FileMoveService(history: historyRepository),
+            beforeManualOperation: () => automaticControl.StopAsync("Manuel taşıma veya Undo için otomatik izleme durduruldu.")) { Dock = DockStyle.Fill };
         previewTab.Controls.Add(previewControl);
         previewControl.MovementStateChanged += (_, _) =>
         {
-            filesTab.Enabled = !previewControl.IsMoving;
-            rulesTab.Enabled = !previewControl.IsMoving;
+            filesTab.Enabled = !previewControl.IsMoving && !automaticControl.IsMovingFile;
+            rulesTab.Enabled = !previewControl.IsMoving && !automaticControl.IsMovingFile;
             tabs.Invalidate();
         };
         previewControl.MoveCompleted += async (_, _) => await RefreshFilesAsync();
-        rulesControl.RulesChanged += (_, _) => previewControl.InvalidatePreview("Kurallar veya kural öncelikleri değişti/yeniden yüklendi.");
+        rulesControl.RulesChanged += (_, _) =>
+        {
+            automaticControl.StopForRuleChange();
+            previewControl.InvalidatePreview("Kurallar veya kural öncelikleri değişti/yeniden yüklendi.");
+        };
+        automaticControl.StateChanged += (_, _) =>
+        {
+            filesTab.Enabled = !previewControl.IsMoving && !automaticControl.IsMovingFile;
+            rulesTab.Enabled = !previewControl.IsMoving && !automaticControl.IsMovingFile;
+            tabs.Invalidate();
+        };
+        automaticControl.FilesMoved += async (_, _) =>
+        {
+            previewControl.InvalidatePreview("Otomatik taşıma yapıldı; dosya konumları değişti.");
+            await RefreshFilesAsync();
+        };
         folderPathTextBox.TextChanged += (_, _) => UpdatePreviewSource();
         tabs.TabPages.Add(filesTab);
         tabs.TabPages.Add(rulesTab);
         tabs.TabPages.Add(previewTab);
+        var automaticTab = new TabPage("Otomatik Düzenleme");
+        automaticTab.Controls.Add(automaticControl);
+        tabs.TabPages.Add(automaticTab);
         Controls.Add(tabs.CreateHost(sidebar: true));
         EspressoTheme.Apply(this);
         EspressoTheme.StyleButton(selectFolderButton, primary: true);

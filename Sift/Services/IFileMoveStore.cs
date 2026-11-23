@@ -15,7 +15,7 @@ public interface IFileMoveStore
 public interface IVerifiedFileMove : IDisposable
 {
     void EnsureDestinationFolder(CancellationToken cancellationToken);
-    void Commit(CancellationToken cancellationToken);
+    void Commit(CancellationToken cancellationToken, Action? beforeRename = null);
     bool IsCommitted { get; }
     FileSnapshot CaptureCommittedSnapshot();
     void RequireDestinationPhysicalPath(string expectedPath);

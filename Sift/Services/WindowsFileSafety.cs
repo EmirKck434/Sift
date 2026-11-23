@@ -62,6 +62,20 @@ internal static class WindowsFileSafety
         return Open(path, GenericRead | (forMove ? DeleteAccess : 0), OpenReparsePoint);
     }
 
+    // Yalnızca metadata envanteri: içerik okunmaz ve bu tanıtıcıyla taşıma yapılmaz.
+    // Aktif yazıcıyı engellemeden eski dosya kimliklerini başlangıçta kaydedebilmek için.
+    internal static SafeFileHandle OpenForObservation(string path)
+    {
+        RequirePath(path);
+        return Open(path, 0x80 /* FILE_READ_ATTRIBUTES */, OpenReparsePoint, 7 /* READ | WRITE | DELETE */);
+    }
+
+    internal static SafeFileHandle OpenExclusiveRead(string path)
+    {
+        RequirePath(path);
+        return Open(path, GenericRead, OpenReparsePoint, 0 /* FileShare.None */);
+    }
+
     private static SafeFileHandle Open(string path, uint access, uint flags, uint sharing = 1)
     {
         try

@@ -50,8 +50,8 @@ internal static class EspressoTheme
                 break;
             case NumericUpDown number:
                 number.BackColor = Surface;
-                number.BorderStyle = BorderStyle.FixedSingle;
-                break;
+                number.BorderStyle = number is EspressoNumericEditor ? BorderStyle.None : BorderStyle.FixedSingle;
+                return; // Native edit alanının kenarlığını tekrar ekleme.
             case DateTimePicker picker:
                 picker.CalendarMonthBackground = Surface;
                 picker.CalendarForeColor = Text;
@@ -66,7 +66,7 @@ internal static class EspressoTheme
                 return; // İç kaydırma çubuklarının yerel davranışını koru.
         }
         Color childBackground = root is TabControl ? background : root.BackColor;
-        foreach (Control child in root.Controls) Apply(child, childBackground);
+        foreach (Control child in root.Controls.Cast<Control>().ToArray()) Apply(child, childBackground);
     }
 
     internal static void StyleButton(Button button, bool primary = false)
@@ -86,6 +86,15 @@ internal static class EspressoTheme
 
     private static void StyleGrid(DataGridView grid)
     {
+        if (grid.AutoSizeColumnsMode != DataGridViewAutoSizeColumnsMode.Fill)
+        {
+            foreach (DataGridViewColumn column in grid.Columns)
+            {
+                column.FillWeight = Math.Max(1, column.Width);
+                column.MinimumWidth = Math.Max(80, column.MinimumWidth);
+            }
+            grid.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
+        }
         grid.BackgroundColor = Surface;
         grid.BorderStyle = BorderStyle.None;
         grid.GridColor = Border;
@@ -106,7 +115,48 @@ internal static class EspressoTheme
         cell.SelectionForeColor = Text;
         grid.AlternatingRowsDefaultCellStyle.BackColor = Surface;
         foreach (DataGridViewColumn column in grid.Columns)
+        {
+            column.MinimumWidth = Math.Max(column.MinimumWidth, TextRenderer.MeasureText(column.HeaderText, grid.Font).Width + grid.LogicalToDeviceUnits(22));
             column.DefaultCellStyle.ForeColor = column.DataPropertyName is "Name" or "FileName" ? Text : Muted;
+        }
         grid.RowTemplate.Height = Math.Max(32, grid.RowTemplate.Height);
+        AttachGridScrollbars(grid);
+        if (!GridPaintInstalled.TryGetValue(grid, out _))
+        {
+            GridPaintInstalled.Add(grid, new object());
+            grid.CellPainting += (_, e) =>
+            {
+                if (e.RowIndex < 0 || e.ColumnIndex < 0 || grid.Columns[e.ColumnIndex] is not DataGridViewCheckBoxColumn) return;
+                e.PaintBackground(e.ClipBounds, true);
+                int size = grid.LogicalToDeviceUnits(21);
+                var box = new Rectangle(e.CellBounds.X + (e.CellBounds.Width - size) / 2, e.CellBounds.Y + (e.CellBounds.Height - size) / 2, size, size);
+                EspressoCheckBox.DrawBox(e.Graphics!, box, e.Value is true ? CheckState.Checked : CheckState.Unchecked, grid.Enabled, grid.CurrentCell?.RowIndex == e.RowIndex && grid.CurrentCell.ColumnIndex == e.ColumnIndex && grid.Focused);
+                e.Handled = true;
+            };
+        }
+    }
+
+    private static readonly ConditionalWeakTable<DataGridView, object> GridPaintInstalled = new();
+
+    private static void AttachGridScrollbars(DataGridView grid)
+    {
+        if (grid.Parent is null or EspressoGridHost) return;
+        var parent = grid.Parent;
+        int index = parent.Controls.GetChildIndex(grid);
+        var position = parent is TableLayoutPanel table ? table.GetPositionFromControl(grid) : default;
+        int columns = parent is TableLayoutPanel t ? t.GetColumnSpan(grid) : 1;
+        int rows = parent is TableLayoutPanel r ? r.GetRowSpan(grid) : 1;
+        var bounds = grid.Bounds;
+        parent.SuspendLayout();
+        parent.Controls.Remove(grid);
+        var host = new EspressoGridHost(grid) { Bounds = bounds, TabIndex = grid.TabIndex };
+        if (parent is TableLayoutPanel layout)
+        {
+            layout.Controls.Add(host, position.Column, position.Row);
+            layout.SetColumnSpan(host, columns); layout.SetRowSpan(host, rows);
+        }
+        else parent.Controls.Add(host);
+        parent.Controls.SetChildIndex(host, index);
+        parent.ResumeLayout(true);
     }
 }

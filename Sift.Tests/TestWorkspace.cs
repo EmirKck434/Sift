@@ -23,6 +23,21 @@ internal sealed class TestWorkspace
         string temporaryFolder = Path.GetFullPath(Path.GetTempPath());
         if (!Path.IsPathFullyQualified(temporaryFolder) || temporaryFolder.StartsWith(@"\\"))
             throw new IOException("Testler yalnızca yerel bir geçici klasörde çalışabilir.");
+        if (temporaryFolder.Contains('~'))
+        {
+            // TEMP ortamı 8.3 kullanıcı adı içerebilir. OS dizin sorgusundan uzun
+            // adları al; üretimin kısa ad reddini test için kapatma.
+            string current = Path.GetPathRoot(temporaryFolder)!;
+            foreach (string segment in temporaryFolder[current.Length..].Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries))
+            {
+                RejectLinks(current);
+                var matches = Directory.EnumerateDirectories(current, segment, SearchOption.TopDirectoryOnly).ToArray();
+                if (matches.Length != 1) throw new IOException("TEMP klasörünün uzun adı güvenilir biçimde çözülemedi.");
+                current = Path.GetFullPath(matches[0]);
+            }
+            temporaryFolder = current;
+            if (temporaryFolder.Contains('~')) throw new IOException("Uzun TEMP yolu doğrulanamadı; test başlatılmadı.");
+        }
         RejectLinks(temporaryFolder);
         string root = Path.Combine(temporaryFolder, "Sift.Tests", Guid.NewGuid().ToString("N"));
         RejectLinks(root);
@@ -209,6 +224,14 @@ internal sealed class TestWorkspace
     }
 
     public FileStream OpenExclusiveRead(string path) => new(CheckFile(path, mustExist: true), FileMode.Open, FileAccess.Read, FileShare.None);
+    public void RenameFile(string source, string destination)
+    {
+        string from = CheckFile(source, mustExist: true);
+        string to = CheckFile(destination);
+        if (GetAttributes(to) is not null) throw new IOException("Test rename hedefi zaten var; üzerine yazılmaz.");
+        File.Move(EnsureOwnedPath(from), EnsureOwnedPath(to), overwrite: false);
+        ownedFiles.Remove(from); ownedFiles.Add(to);
+    }
     public void DeleteFile(string path)
     {
         string fullPath = CheckFile(path);
@@ -309,11 +332,11 @@ internal sealed class TestWorkspace
                 inner.EnsureDestinationFolder(token);
             }
 
-            public void Commit(CancellationToken token)
+            public void Commit(CancellationToken token, Action? beforeRename = null)
             {
                 workspace.CheckFile(source, mustExist: true);
                 workspace.CheckFile(destination);
-                inner.Commit(token);
+                inner.Commit(token, beforeRename);
                 // Başarılı rename sonrasında başka I/O veya iptal kontrolü yapılmaz.
                 workspace.ownedFiles.Remove(source);
                 workspace.ownedFiles.Add(destination);

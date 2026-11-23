@@ -12,13 +12,15 @@ public sealed class PreviewControl : UserControl
     private readonly PreviewService previewService = new();
     private readonly FileMoveService moveService;
     private readonly Func<string, bool> confirmMove;
+    private readonly Func<Task> beforeManualOperation;
+    private bool openingHistory;
     private readonly Button generateButton;
     private readonly Button moveButton;
     private readonly Button stopButton;
     private readonly Button historyButton;
     private readonly DataGridView resultGrid;
     private readonly Label resultLabel;
-    private readonly TextBox resultDetails;
+    private readonly EspressoDetailsBox resultDetails;
     private readonly EspressoTabControl resultTabs;
     private readonly TabPage moveResultsTab;
     private string resultSortProperty = nameof(PreviewItem.FileName);
@@ -43,10 +45,12 @@ public sealed class PreviewControl : UserControl
 
     public bool IsStale { get; private set; } = true;
 
-    public PreviewControl(IRuleRepository repository, FileMoveService? moveService = null, Func<string, bool>? confirmMove = null)
+    public PreviewControl(IRuleRepository repository, FileMoveService? moveService = null, Func<string, bool>? confirmMove = null,
+        Func<Task>? beforeManualOperation = null)
     {
         this.repository = repository;
         this.moveService = moveService ?? new FileMoveService();
+        this.beforeManualOperation = beforeManualOperation ?? (() => { FileOperationCoordinator.Shared.StopAutomatic(); return Task.CompletedTask; });
         this.confirmMove = confirmMove ?? (message => MessageBox.Show(this, message, "Dosyaları taşımayı onayla",
             MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) == DialogResult.Yes);
         BackColor = EspressoTheme.Background;
@@ -140,10 +144,9 @@ public sealed class PreviewControl : UserControl
             BindMoveResults();
         };
         resultLabel = new Label { AutoSize = true, Dock = DockStyle.Fill, Text = "Henüz tamamlanan taşıma yok.", Margin = new Padding(0, 0, 0, 8) };
-        resultDetails = new TextBox
+        resultDetails = new EspressoDetailsBox
         {
-            Dock = DockStyle.Fill, Multiline = true, ReadOnly = true,
-            ScrollBars = ScrollBars.Vertical, WordWrap = true,
+            Dock = DockStyle.Fill,
             AccessibleName = "Seçilen dosyanın tam işlem ve hata açıklaması",
             Text = "Ayrıntısını görmek için bir işlem sonucu seçin.",
             Margin = new Padding(0, 8, 0, 0)
@@ -162,13 +165,25 @@ public sealed class PreviewControl : UserControl
         resultLayout.Controls.Add(resultGrid, 0, 1);
         resultLayout.Controls.Add(resultDetails, 0, 2);
         historyButton = new EspressoButton { Text = "İşlem geçmişi / Geri al", AutoSize = true };
-        historyButton.Click += (_, _) =>
+        historyButton.Click += async (_, _) =>
         {
-            if (IsMoving) return;
-            using var historyForm = new FileHistoryForm(this.moveService.History,
-                value => { IsMoving = value; UpdateActionState(); MovementStateChanged?.Invoke(this, EventArgs.Empty); },
-                () => { InvalidatePreview("Geri alma işlemi denendi; dosya konumları değişmiş olabilir."); MoveCompleted?.Invoke(this, EventArgs.Empty); });
-            historyForm.ShowDialog(this);
+            if (IsMoving || openingHistory) return;
+            openingHistory = true;
+            IsMoving = true; UpdateActionState(); MovementStateChanged?.Invoke(this, EventArgs.Empty);
+            try
+            {
+                await this.beforeManualOperation();
+                IsMoving = false;
+                using var historyForm = new FileHistoryForm(this.moveService.History,
+                    value => { IsMoving = value; UpdateActionState(); MovementStateChanged?.Invoke(this, EventArgs.Empty); },
+                    () => { InvalidatePreview("Geri alma işlemi denendi; dosya konumları değişmiş olabilir."); MoveCompleted?.Invoke(this, EventArgs.Empty); });
+                historyForm.ShowDialog(this);
+            }
+            finally
+            {
+                openingHistory = false; IsMoving = false; UpdateActionState();
+                MovementStateChanged?.Invoke(this, EventArgs.Empty);
+            }
         };
         var resultsShell = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2 };
         resultsShell.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -368,9 +383,7 @@ public sealed class PreviewControl : UserControl
         resultDetails.Text = $"Dosya: {item.FileName} • Durum: {item.StatusText}\r\n"
             + $"Kaynak: {item.Plan.SourcePath}\r\nHedef: {item.Plan.DestinationPath}\r\n"
             + item.Detail.Replace("\r\n", "\n").Replace("\n", "\r\n");
-        resultDetails.SelectionStart = 0;
-        resultDetails.SelectionLength = 0;
-        resultDetails.ScrollToCaret();
+        resultDetails.ScrollToStart();
     }
 
     private void UpdateActionState()
@@ -399,6 +412,8 @@ public sealed class PreviewControl : UserControl
         try
         {
             MovementStateChanged?.Invoke(this, EventArgs.Empty);
+            await beforeManualOperation();
+            if (IsDisposed || Disposing || approvedVersion != version || IsStale) return;
             // UI dışında düzenlenmiş JSON da onay öncesinde kontrol edilir.
             string currentRules = await Task.Run(() => Fingerprint(repository.Load()));
             if (IsDisposed || Disposing || approvedVersion != version || IsStale) return;

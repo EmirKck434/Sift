@@ -2,7 +2,8 @@ namespace Sift.Models;
 
 public enum FileMoveStatus { Moved, Skipped, Failed }
 
-public sealed record FileMoveRequest(string SourceFolder, IReadOnlyList<PreviewItem> Items, bool IsPreviewCurrent, bool IsConfirmed);
+public sealed record FileMoveRequest(string SourceFolder, IReadOnlyList<PreviewItem> Items, bool IsPreviewCurrent, bool IsConfirmed,
+    MoveOrigin Origin = MoveOrigin.Manual, AutomaticMoveAuthorization? AutomaticAuthorization = null);
 
 public sealed record FileMoveItem(PreviewItem Plan, FileMoveStatus Status, string Detail, Guid? HistoryId = null)
 {
@@ -18,7 +19,8 @@ public sealed record FileMoveItem(PreviewItem Plan, FileMoveStatus Status, strin
     };
 }
 
-public sealed record FileMoveResult(IReadOnlyList<FileMoveItem> Items, bool WasCancelled = false)
+public sealed record FileMoveResult(IReadOnlyList<FileMoveItem> Items, bool WasCancelled = false,
+    FileMoveStopReason StopReason = FileMoveStopReason.None)
 {
     public int MovedCount => Items.Count(i => i.Status == FileMoveStatus.Moved);
     public int SkippedCount => Items.Count(i => i.Status == FileMoveStatus.Skipped);

@@ -9,11 +9,14 @@ namespace Sift.Services;
 public sealed class FileMoveService
 {
     private readonly IFileMoveStore store;
+    private readonly FileOperationCoordinator coordinator;
     public IFileHistoryRepository History { get; }
-    public FileMoveService(IFileMoveStore? store = null, IFileHistoryRepository? history = null)
+    public FileMoveService(IFileMoveStore? store = null, IFileHistoryRepository? history = null,
+        FileOperationCoordinator? coordinator = null)
     {
         this.store = store ?? new FileMoveStore();
         History = history ?? new JsonFileHistoryRepository();
+        this.coordinator = coordinator ?? FileOperationCoordinator.Shared;
     }
 
     public FileMoveResult Execute(FileMoveRequest request, CancellationToken cancellationToken = default)
@@ -26,6 +29,22 @@ public sealed class FileMoveService
             return new FileMoveResult(plan.Select(p => new FileMoveItem(p, FileMoveStatus.Skipped,
                 !request.IsConfirmed ? "Kullanıcı onayı yok; işlem yapılmadı." : "Önizleme güncel değil; işlem yapılmadı.")).ToArray());
 
+        if (!Enum.IsDefined(request.Origin) || (request.Origin == MoveOrigin.Manual && request.AutomaticAuthorization is not null)
+            || (request.Origin == MoveOrigin.Automatic && request.AutomaticAuthorization is null))
+            return new(plan.Select(p => new FileMoveItem(p, FileMoveStatus.Skipped, "Geçerli işlem/otomatik oturum onayı yok.")).ToArray());
+        if (cancellationToken.IsCancellationRequested)
+            return new(plan.Select(p => new FileMoveItem(p, FileMoveStatus.Skipped, "İşlem durduruldu.")).ToArray(), true);
+        if (request.Origin == MoveOrigin.Manual) coordinator.StopAutomatic();
+        IDisposable operationLease;
+        try { operationLease = coordinator.Enter(cancellationToken); }
+        catch (OperationCanceledException)
+        { return new(plan.Select(p => new FileMoveItem(p, FileMoveStatus.Skipped, "İşlem sırası beklenirken durduruldu.")).ToArray(), true); }
+        using var coordinatedOperation = operationLease;
+        if (request.Origin == MoveOrigin.Manual) coordinator.StopAutomatic();
+        try { request.AutomaticAuthorization?.Claim(request.SourceFolder, plan); }
+        catch (OperationCanceledException ex)
+        { return new(plan.Select(p => new FileMoveItem(p, FileMoveStatus.Skipped, ex.Message)).ToArray(), true); }
+
         var candidates = plan.Where(p => p.Status == PreviewStatus.Planned).ToList();
         if (cancellationToken.IsCancellationRequested || candidates.Count == 0)
             return new FileMoveResult(plan.Select(p => new FileMoveItem(p, FileMoveStatus.Skipped,
@@ -36,11 +55,13 @@ public sealed class FileMoveService
         {
             return new FileMoveResult(plan.Select(p => new FileMoveItem(p,
                 p.Status == PreviewStatus.Planned ? FileMoveStatus.Failed : FileMoveStatus.Skipped,
-                "Geçmiş okunamadı/kilitlenemedi. Hiçbir dosya taşınmadı; mevcut geçmiş korunuyor. " + ex.Message)).ToArray());
+                "Geçmiş okunamadı/kilitlenemedi. Hiçbir dosya taşınmadı; mevcut geçmiş korunuyor. " + ex.Message)).ToArray(), StopReason: FileMoveStopReason.HistoryUnavailable);
         }
         using var historyLease = session;
         Guid batchId = Guid.NewGuid();
         bool historyBlocked = false;
+        FileMoveStopReason stopReason = FileMoveStopReason.None;
+        bool authorizationCancelled = false;
         var duplicateSources = Duplicates(candidates.Select(p => p.SourcePath));
         var duplicateDestinations = Duplicates(candidates.Select(p => p.DestinationPath));
         var plannedSources = candidates.Select(p => PathKey(p.SourcePath)).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -66,6 +87,7 @@ public sealed class FileMoveService
             {
                 if (duplicateSources.Contains(PathKey(item.SourcePath)) || duplicateDestinations.Contains(PathKey(item.DestinationPath)))
                     throw new MoveRejectedException("Plana yinelenen kaynak/hedef yolu dahil edilmiş. Önizlemeyi yeniden oluşturun.");
+                request.AutomaticAuthorization?.Validate();
                 var paths = ValidatePaths(request.SourceFolder, item);
                 if (plannedSources.Contains(paths.Destination))
                     throw new MoveRejectedException("Hedef, onaylı plandaki başka bir kaynak dosyasının yolu. Zincirleme taşıma yapılmaz.");
@@ -80,6 +102,7 @@ public sealed class FileMoveService
                     BatchId = batchId, SourceFolder = LocalFolder(request.SourceFolder), OriginalPath = paths.Source,
                     MovedPath = paths.Destination, FileName = item.FileName, RuleId = item.RuleId!.Value,
                     RuleName = item.RuleName, Before = item.SourceSnapshot!, State = FileHistoryState.MovePending,
+                    Origin = request.Origin, AutomaticSessionId = request.AutomaticAuthorization?.SessionId,
                     Detail = "Doğrulandı; taşıma niyeti kaydedildi. Henüz tamamlanma doğrulanmadı."
                 };
                 writingHistory = true;
@@ -89,7 +112,7 @@ public sealed class FileMoveService
                 operation.EnsureDestinationFolder(cancellationToken);
                 cancellationToken.ThrowIfCancellationRequested();
                 stage = "Son doğrulama veya taşıma sırasında";
-                operation.Commit(cancellationToken);
+                operation.Commit(cancellationToken, request.AutomaticAuthorization is { } authorization ? authorization.Validate : null);
                 var after = operation.CaptureCommittedSnapshot();
                 if (!SameObjectAndContents(entry.Before, after))
                     throw new IOException("Taşıma sonrası dosya kimliği/içeriği ilk kayıtla uyuşmuyor.");
@@ -102,12 +125,14 @@ public sealed class FileMoveService
             catch (Exception ex) when (active?.IsCommitted == true)
             {
                 historyBlocked = true;
+                stopReason = FileMoveStopReason.VerificationIncomplete;
                 results.Add(new FileMoveItem(item, FileMoveStatus.Moved,
                     "Dosya gerçekten taşındı; son doğrulama/geçmiş tamamlanamadı. Otomatik Undo kapalı; geçmişi yeniden yükleyin. " + ex.Message, entry?.Id));
             }
             catch (Exception ex) when (writingHistory && IsHistoryError(ex))
             {
                 historyBlocked = true;
+                stopReason = FileMoveStopReason.HistoryWriteFailed;
                 results.Add(new FileMoveItem(item, FileMoveStatus.Failed,
                     "Taşıma öncesi geçmiş kaydı yazılamadı; bu dosya taşınmadı. " + ex.Message));
             }
@@ -117,6 +142,7 @@ public sealed class FileMoveService
             }
             catch (OperationCanceledException)
             {
+                authorizationCancelled = true;
                 results.Add(new FileMoveItem(item, FileMoveStatus.Skipped, "İşlem durduruldu; bu dosya taşınmadı."));
             }
             catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
@@ -128,7 +154,7 @@ public sealed class FileMoveService
             {
                 results.Add(new FileMoveItem(item, FileMoveStatus.Skipped, "Yol doğrulanamadı: " + ex.Message));
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SecurityException or CryptographicException)
+            catch (Exception ex) when (IsHistoryError(ex))
             {
                 results.Add(new FileMoveItem(item, FileMoveStatus.Failed,
                     $"Taşıma tamamlanamadı. Aşama: {stage}.\n" + ex.Message));
@@ -139,11 +165,12 @@ public sealed class FileMoveService
                 catch (Exception ex) when (IsHistoryError(ex))
                 {
                     historyBlocked = true;
+                    stopReason = FileMoveStopReason.HistoryWriteFailed;
                     results[^1] = results[^1] with { Detail = results[^1].Detail + " Geçmiş durumu tamamlanamadı: " + ex.Message };
                 }
             }
         }
-        return new FileMoveResult(results, cancellationToken.IsCancellationRequested);
+        return new FileMoveResult(results, cancellationToken.IsCancellationRequested || authorizationCancelled, stopReason);
     }
 
     private (string Source, string Folder, string Destination) ValidatePaths(string sourceFolder, PreviewItem item)
@@ -193,7 +220,7 @@ public sealed class FileMoveService
         return folder;
     }
 
-    private static void RejectProtectedPath(string path)
+    internal static void RejectProtectedPath(string path)
     {
         string[] protectedFolders =
         [

@@ -14,6 +14,9 @@ public sealed record FileHistoryEntry
     public required string FileName { get; init; }
     public Guid RuleId { get; init; }
     public string RuleName { get; init; } = "";
+    public MoveOrigin Origin { get; init; } = MoveOrigin.Manual;
+    public Guid? AutomaticSessionId { get; init; }
+    public string OriginText => Origin == MoveOrigin.Automatic ? "Otomatik" : "Manuel";
     public required FileSnapshot Before { get; init; }
     public FileSnapshot? After { get; init; }
     public FileHistoryState State { get; init; }

@@ -14,7 +14,7 @@ public sealed class FileHistoryForm : Form
     private readonly Action completed;
     private readonly DataGridView grid = new();
     private readonly Label status = new() { AutoSize = true, Dock = DockStyle.Top };
-    private readonly TextBox details = new() { Multiline = true, ReadOnly = true, Dock = DockStyle.Fill, ScrollBars = ScrollBars.Vertical };
+    private readonly EspressoDetailsBox details = new() { Dock = DockStyle.Fill };
     private readonly Button undoButton = new EspressoButton { Text = "Seçilenleri geri al", AutoSize = true, Enabled = false };
     private readonly Button reload = new EspressoButton { Text = "Geçmişi yeniden yükle", AutoSize = true };
     private readonly Button stop = new EspressoButton { Text = "Kalanları durdur", AutoSize = true, Enabled = false };
@@ -60,6 +60,7 @@ public sealed class FileHistoryForm : Form
         foreach (var (property, title, width) in new[]
         {
             (nameof(FileHistoryEntry.CreatedUtc), "İşlem zamanı (UTC)", 150),
+            (nameof(FileHistoryEntry.OriginText), "İşlem kaynağı", 110),
             (nameof(FileHistoryEntry.FileName), "Dosya adı", 150),
             (nameof(FileHistoryEntry.OriginalPath), "Eski yol", 250),
             (nameof(FileHistoryEntry.MovedPath), "Taşınan yol", 250),

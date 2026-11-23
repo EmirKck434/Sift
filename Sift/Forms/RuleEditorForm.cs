@@ -12,19 +12,19 @@ public sealed class RuleEditorForm : Form
         Dock = DockStyle.Fill, PlaceholderText = @"Örnek: C:\Belgeler\Dersler",
         AccessibleName = "Hedef klasör yolu"
     };
-    private readonly CheckBox activeBox = new() { Text = "Kural aktif", AutoSize = true };
-    private readonly CheckBox nameCondition = new() { Text = "Dosya adı", AutoSize = true };
-    private readonly CheckBox extensionCondition = new() { Text = "Uzantılar", AutoSize = true };
-    private readonly CheckBox sizeCondition = new() { Text = "Dosya boyutu", AutoSize = true };
-    private readonly CheckBox dateCondition = new() { Text = "Değiştirilme tarihi", AutoSize = true };
+    private readonly EspressoCheckBox activeBox = new() { Text = "Kural aktif", AutoSize = true };
+    private readonly EspressoCheckBox nameCondition = new() { Text = "Dosya adı", AutoSize = true };
+    private readonly EspressoCheckBox extensionCondition = new() { Text = "Uzantılar", AutoSize = true };
+    private readonly EspressoCheckBox sizeCondition = new() { Text = "Dosya boyutu", AutoSize = true };
+    private readonly EspressoCheckBox dateCondition = new() { Text = "Değiştirilme tarihi", AutoSize = true };
     private readonly RuleValueListControl keywordsControl = new(false);
     private readonly RuleValueListControl extensionsControl = new(true);
     private readonly ToolTip helpToolTip = new() { AutoPopDelay = 15000, InitialDelay = 300, ReshowDelay = 100, ShowAlways = true };
-    private readonly NumericUpDown sizeBox = new() { DecimalPlaces = 2, Maximum = 1_000_000_000, Width = 130, ThousandsSeparator = true };
-    private readonly ComboBox sizeComparisonBox = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 115 };
-    private readonly ComboBox unitBox = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 65 };
-    private readonly ComboBox dateComparisonBox = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 115 };
-    private readonly DateTimePicker datePicker = new() { Format = DateTimePickerFormat.Short, Width = 130 };
+    private readonly EspressoNumericUpDown sizeBox = new() { DecimalPlaces = 2, Maximum = 1_000_000_000, Width = 130, ThousandsSeparator = true };
+    private readonly EspressoComboBox sizeComparisonBox = new() { Width = 115 };
+    private readonly EspressoComboBox unitBox = new() { Width = 65 };
+    private readonly EspressoComboBox dateComparisonBox = new() { Width = 115 };
+    private readonly EspressoDatePicker datePicker = new() { Width = 130 };
     private readonly Guid ruleId;
     private readonly long? originalSize;
     private bool sizeEdited;
@@ -34,8 +34,8 @@ public sealed class RuleEditorForm : Form
     public RuleEditorForm(OrganizationRule? rule = null)
     {
         Text = rule is null ? "Yeni kural" : "Kuralı düzenle";
-        Size = new Size(800, 500);
-        MinimumSize = new Size(660, 420);
+        Size = new Size(820, 680);
+        MinimumSize = new Size(660, 460);
         StartPosition = FormStartPosition.CenterParent;
         Font = new Font("Segoe UI", 10F);
         BackColor = EspressoTheme.Background;
@@ -76,20 +76,23 @@ public sealed class RuleEditorForm : Form
         shell.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         shell.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         shell.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        var viewport = new EspressoCard { Dock = DockStyle.Fill, AutoScroll = true, Margin = Padding.Empty };
+        var viewportCard = new EspressoCard { Dock = DockStyle.Fill, Margin = Padding.Empty };
+        var viewport = new EspressoScrollViewport();
+        viewportCard.Controls.Add(viewport);
         var layout = new TableLayoutPanel
         {
             Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            Padding = new Padding(0, 0, 0, 6), ColumnCount = 2, RowCount = 9
+            Padding = new Padding(0, 0, 0, 6), ColumnCount = 1, RowCount = 9
         };
-        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 205));
+
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         for (int i = 0; i < 9; i++) layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        layout.Controls.Add(new Label { Text = "Kural adı", AutoSize = true, Margin = new Padding(0, 5, 0, 10) }, 0, 0);
+        var nameGroup = FieldGroup(new Label { Text = "Kural adı", AutoSize = true }, nameBox);
+        layout.Controls.Add(nameGroup, 0, 0);
         nameBox.Margin = new Padding(0, 3, 0, 10);
-        layout.Controls.Add(nameBox, 1, 0);
-        layout.Controls.Add(WithHelp(new Label { Text = "Hedef klasör", AutoSize = true },
-            "Kurala uyan dosyaların taşınacağı yerdir; kaynak klasör değildir. Yolu elle yazabilir veya Seç düğmesini kullanabilirsiniz. Eksik klasör yalnızca taşımayı onayladıktan sonra oluşturulur."), 0, 1);
+
+        var targetLabel = WithHelp(new Label { Text = "Hedef klasör", AutoSize = true },
+            "Kurala uyan dosyaların taşınacağı yerdir; kaynak klasör değildir. Yolu elle yazabilir veya Seç düğmesini kullanabilirsiniz. Eksik klasör yalnızca taşımayı onayladıktan sonra oluşturulur.");
         var targetPanel = new TableLayoutPanel
         {
             Dock = DockStyle.Top, AutoSize = true, ColumnCount = 2, RowCount = 2, Margin = new Padding(0, 0, 0, 14)
@@ -113,7 +116,7 @@ public sealed class RuleEditorForm : Form
         };
         targetPanel.Controls.Add(targetHint, 0, 1);
         targetPanel.SetColumnSpan(targetHint, 2);
-        layout.Controls.Add(targetPanel, 1, 1);
+        layout.Controls.Add(FieldGroup(targetLabel, targetPanel), 0, 1);
         AddCondition(layout, 2, nameCondition, keywordsControl,
             "Kelimeleri ayrı ayrı ekleyin. Eklenen kelimelerden herhangi biri dosya adında geçerse bu koşul sağlanır. Büyük/küçük harf fark etmez.");
         AddCondition(layout, 3, extensionCondition, extensionsControl,
@@ -141,9 +144,10 @@ public sealed class RuleEditorForm : Form
             Margin = new Padding(0, 4, 0, 12)
         };
         layout.Controls.Add(help, 0, 6);
-        layout.SetColumnSpan(help, 2);
+        layout.Layout += (_, _) => help.MaximumSize = new Size(Math.Max(1, layout.ClientSize.Width), 0);
+
         layout.Controls.Add(WithHelp(activeBox,
-            "Aktif kurallar eşleştirmeye katılır. Pasif kurallar kayıtlı kalır ama dosyalarla eşleştirilmez."), 1, 7);
+            "Aktif kurallar eşleştirmeye katılır. Pasif kurallar kayıtlı kalır ama dosyalarla eşleştirilmez."), 0, 7);
         var buttons = new FlowLayoutPanel
         {
             Dock = DockStyle.Fill, AutoSize = true, FlowDirection = FlowDirection.RightToLeft,
@@ -155,9 +159,9 @@ public sealed class RuleEditorForm : Form
         save.Click += Save_Click;
         buttons.Controls.AddRange([save, cancel]);
         // Butonlar kaydırılan içerikten ayrıdır; kısa pencerede de erişilebilir kalır.
-        viewport.Controls.Add(layout);
+        viewport.SetContent(layout);
         shell.Controls.Add(EspressoLayout.Header(Text, "Koşulları ve hedef klasörü belirle."), 0, 0);
-        shell.Controls.Add(viewport, 0, 1);
+        shell.Controls.Add(viewportCard, 0, 1);
         shell.Controls.Add(buttons, 0, 2);
         AcceptButton = save;
         CancelButton = cancel;
@@ -193,11 +197,15 @@ public sealed class RuleEditorForm : Form
 
     private void AddCondition(TableLayoutPanel layout, int row, CheckBox condition, Control input, string explanation)
     {
-        layout.Controls.Add(WithHelp(condition, explanation), 0, row);
-        layout.Controls.Add(input, 1, row);
+        var group = FieldGroup(WithHelp(condition, explanation), input);
+        input.Margin = new Padding(30, 0, 0, 0);
+        layout.Controls.Add(group, 0, row);
         input.Enabled = condition.Checked;
         condition.CheckedChanged += (_, _) => input.Enabled = condition.Checked;
     }
+
+    private static Control FieldGroup(Control label, Control input)
+        => new EspressoFieldGroup(label, input);
 
     private void Save_Click(object? sender, EventArgs e)
     {

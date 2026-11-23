@@ -7,10 +7,12 @@ public sealed class FileUndoService
 {
     private readonly IFileHistoryRepository history;
     private readonly FileMoveService moves;
-    public FileUndoService(IFileHistoryRepository? history = null, IFileMoveStore? store = null)
+    private readonly FileOperationCoordinator coordinator;
+    public FileUndoService(IFileHistoryRepository? history = null, IFileMoveStore? store = null, FileOperationCoordinator? coordinator = null)
     {
         this.history = history ?? new JsonFileHistoryRepository();
-        moves = new FileMoveService(store, this.history);
+        this.coordinator = coordinator ?? FileOperationCoordinator.Shared;
+        moves = new FileMoveService(store, this.history, this.coordinator);
     }
 
     public FileUndoResult Execute(IReadOnlyCollection<Guid> historyIds, bool isConfirmed, CancellationToken token = default)
@@ -18,6 +20,13 @@ public sealed class FileUndoService
         var ids = historyIds.Distinct().ToArray();
         if (!isConfirmed || token.IsCancellationRequested)
             return new(ids.Select(id => new FileUndoItem(id, "", FileUndoStatus.Skipped, "Onay yok veya işlem durduruldu; hiçbir dosyaya dokunulmadı.")).ToArray());
+        coordinator.StopAutomatic();
+        IDisposable operationLease;
+        try { operationLease = coordinator.Enter(token); }
+        catch (OperationCanceledException)
+        { return new(ids.Select(id => new FileUndoItem(id, "", FileUndoStatus.Skipped, "İşlem sırası beklenirken durduruldu.")).ToArray()); }
+        using var coordinatedOperation = operationLease;
+        coordinator.StopAutomatic();
         IFileHistorySession session;
         try { session = history.Open(); }
         catch (Exception ex) when (FileMoveService.IsHistoryError(ex))

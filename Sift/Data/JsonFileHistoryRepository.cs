@@ -48,7 +48,9 @@ public sealed class JsonFileHistoryRepository : IFileHistoryRepository
     internal static bool IsValid(FileHistoryEntry? e)
     {
         if (e is null || e.Id == Guid.Empty || e.BatchId == Guid.Empty || e.RuleId == Guid.Empty
-            || !Enum.IsDefined(e.State) || !ValidSnapshot(e.Before)
+            || !Enum.IsDefined(e.State) || !Enum.IsDefined(e.Origin) || !ValidSnapshot(e.Before)
+            || (e.Origin == MoveOrigin.Automatic && (e.AutomaticSessionId is null || e.AutomaticSessionId == Guid.Empty))
+            || (e.Origin == MoveOrigin.Manual && e.AutomaticSessionId is not null)
             || (e.After is not null && !ValidSnapshot(e.After))
             || (e.After is not null && !FileMoveService.SameObjectAndContents(e.Before, e.After))
             || (e.State is FileHistoryState.Moved or FileHistoryState.UndoPending or FileHistoryState.Undone && e.After is null)

@@ -7,14 +7,21 @@ namespace Sift.Services;
 public sealed class FileSnapshotService
 {
     public FileSnapshot Capture(string path, CancellationToken cancellationToken = default)
+        => CapturePath(path, exclusive: false, cancellationToken);
+
+    public FileSnapshot CaptureExclusive(string path, CancellationToken cancellationToken = default)
+        => CapturePath(path, exclusive: true, cancellationToken);
+
+    private static FileSnapshot CapturePath(string path, bool exclusive, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         string fullPath = Path.GetFullPath(path);
-        using var parents = WindowsFileSafety.LockDirectories(Path.GetDirectoryName(fullPath)!, allowMissing: false);
-        using var handle = WindowsFileSafety.OpenFile(fullPath, forMove: false);
+        using var parents = WindowsFileSafety.LockDirectories(Path.GetDirectoryName(fullPath)!, allowMissing: false, moveTarget: exclusive);
+        using var handle = exclusive ? WindowsFileSafety.OpenExclusiveRead(fullPath) : WindowsFileSafety.OpenFile(fullPath, forMove: false);
         var snapshot = Capture(handle, fullPath, cancellationToken, parents.Last.PhysicalPath);
         if (!WindowsFileSafety.SameParent(snapshot.Identity!.PhysicalPath, parents.Last.PhysicalPath))
             throw new IOException("Kaynağın fiziksel üst klasörü uyuşmuyor.");
+        parents.Validate();
         return snapshot;
     }
 

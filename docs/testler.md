@@ -13,13 +13,21 @@ yanlış pozitif olduğunu kanıtlamaz. Aşağıdaki komutlar kullanım örneği
 
 Grup çalışma zamanında yüklenmez; `.csproj` içindeki koşullu `Compile` öğeleriyle
 seçilir. `EnableDefaultCompileItems=false` ile otomatik `.cs` toplama kapalıdır;
-ortak `Program`, `TestWorkspace`, `LogicTests`, `PreviewTests`, `IsolationTests`, `MoveTests` ve `UndoTests`
+ortak `Program`, `TestWorkspace`, `LogicTests`, `PreviewTests`, `IsolationTests`, `MoveTests`, `UndoTests` ve `AutomaticTests`
 açıkça listelenir. Yeni dosya, projeye açıkça eklenmeden derlenmez.
 Varsayılan derlemeye `UiTests`, `UiPreviewTests`, `VisualTests` ve
 `PermissionTests` dahil edilmez. `--visual` çalışma zamanı seçeneği kullanılmaz.
 Ek paket ve süreç başlatma kodu yoktur. Taşıma/önizleme testleri artık üretimdeki
 sabit Windows API bildirimlerini de kullanır; yalnızca yerel NTFS üzerinde tasarlanmıştır.
 Native API kapsamı ve sınırları [taşıma belgesinde](tasima.md) açıklanır.
+
+Otomatik düzenleme kaynakları başlangıç dosyalarının dışlanması, kaçırılan olayın
+periyodik taramayla bulunması, geçici ad/rename, özel erişim, iki snapshot,
+durdurulmuş kuyruk, Undo öncesinde izleme durdurma, kural/geçmiş/kaynak değişimi
+ve izleyici hatalarını kapsar. Politika testlerindeki sahte saat/snapshot native
+entegrasyon kanıtı değildir. Entegrasyon senaryoları en az 5 saniye kararlılık ve
+2 saniye snapshot aralığını korur; yalnızca tarama aralığı kısaltılır. Tüm gerçek
+test mutasyonları TestWorkspace sınırından geçer; eski test kökleri temizlenmez.
 
 ## Çalıştırma örnekleri
 
@@ -40,6 +48,8 @@ Eski çıktı klasörlerindeki ikililer yeni grubun çıktısı olarak kabul edi
 ## Geçici dosyaların sınırı
 
 `TestWorkspace`, yerel geçici dizinde `Sift.Tests/<GUID>` kökü oluşturur.
+TEMP yolu 8.3 kullanıcı adı içeriyorsa uzun bileşenler salt okunur OS dizin
+sorgusuyla çözülür; çözülemiyorsa test başlamaz. Üretimin kısa ad reddi kapatılmaz.
 Tüm fixture yazma, silme, dosya kilitleme ve test JSON erişimleri bu yardımcıdan
 geçer. Oluşturulan dosya ve klasör yolları ayrıca kaydedilir; teste ait olduğu
 kayıtlı olmayan mevcut girdiler üzerinde işlem reddedilir.

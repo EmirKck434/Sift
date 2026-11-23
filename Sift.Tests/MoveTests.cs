@@ -259,11 +259,11 @@ internal static partial class Program
             public FileSnapshot CaptureCommittedSnapshot() => inner.CaptureCommittedSnapshot();
             public void RequireDestinationPhysicalPath(string expectedPath) => inner.RequireDestinationPhysicalPath(expectedPath);
             public void EnsureDestinationFolder(CancellationToken token) { owner.Calls++; inner.EnsureDestinationFolder(token); }
-            public void Commit(CancellationToken token)
+            public void Commit(CancellationToken token, Action? beforeRename = null)
             {
                 owner.Calls++;
                 owner.BeforeMove?.Invoke(source, destination);
-                inner.Commit(token);
+                inner.Commit(token, beforeRename);
                 owner.Moves++;
                 owner.AfterMove?.Invoke(source, destination);
             }
