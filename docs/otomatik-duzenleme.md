@@ -7,8 +7,9 @@ kullanın. Açık onay bu klasör ve mevcut kurallar için yalnızca o izleme ot
 geçerlidir. Sonradan gelen dosyalar için ayrı ayrı taşıma sorusu gösterilmez.
 Dosyalar ekranındaki manuel kaynak seçiminden bağımsız bir izleme klasörü vardır.
 
-Her açılışta izleme kapalıdır. Sistem tepsisi, Windows başlangıcında çalıştırma
-ve pencere kapalıyken izleme yoktur. **Durdur** kalan işleri iptal eder; bitmiş
+Her açılışta izleme kapalıdır. İsteğe bağlı [tepsi ayarı](arka-plan.md) açıksa
+pencere gizliyken mevcut oturum devam eder; uygulamadan çıkıldığında izleme biter.
+Windows başlangıcı izlemeyi açmaz. **Durdur** kalan işleri iptal eder; bitmiş
 Windows rename işlemini geri çeviremez. Son 200 durum olayı ve oturum sayaçları
 ekranda görünür; bu durum listesi oturum belleğidir. Gerçek taşımalar kalıcı
 [Undo geçmişine](geri-alma.md) yazılır ve **Otomatik** olarak ayırt edilir.

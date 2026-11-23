@@ -9,19 +9,19 @@ public sealed class RuleEditorForm : Form
     private readonly TextBox nameBox = new() { Dock = DockStyle.Fill };
     private readonly TextBox targetBox = new()
     {
-        Dock = DockStyle.Fill, PlaceholderText = @"Örnek: C:\Belgeler\Dersler",
-        AccessibleName = "Hedef klasör yolu"
+        Dock = DockStyle.Fill, PlaceholderText = @"Example: C:\Documents\Courses",
+        AccessibleName = "Destination folder path"
     };
-    private readonly EspressoCheckBox activeBox = new() { Text = "Kural aktif", AutoSize = true };
-    private readonly EspressoCheckBox nameCondition = new() { Text = "Dosya adı", AutoSize = true };
-    private readonly EspressoCheckBox extensionCondition = new() { Text = "Uzantılar", AutoSize = true };
-    private readonly EspressoCheckBox sizeCondition = new() { Text = "Dosya boyutu", AutoSize = true };
-    private readonly EspressoCheckBox dateCondition = new() { Text = "Değiştirilme tarihi", AutoSize = true };
+    private readonly EspressoCheckBox activeBox = new() { Text = "Rule is active", AutoSize = true };
+    private readonly EspressoCheckBox nameCondition = new() { Text = UiText.FileName, AutoSize = true };
+    private readonly EspressoCheckBox extensionCondition = new() { Text = UiText.Extensions, AutoSize = true };
+    private readonly EspressoCheckBox sizeCondition = new() { Text = "File Size", AutoSize = true };
+    private readonly EspressoCheckBox dateCondition = new() { Text = "Date Modified", AutoSize = true };
     private readonly RuleValueListControl keywordsControl = new(false);
     private readonly RuleValueListControl extensionsControl = new(true);
     private readonly ToolTip helpToolTip = new() { AutoPopDelay = 15000, InitialDelay = 300, ReshowDelay = 100, ShowAlways = true };
     private readonly EspressoNumericUpDown sizeBox = new() { DecimalPlaces = 2, Maximum = 1_000_000_000, Width = 130, ThousandsSeparator = true };
-    private readonly EspressoComboBox sizeComparisonBox = new() { Width = 115 };
+    private readonly EspressoComboBox sizeComparisonBox = new() { Width = 145 };
     private readonly EspressoComboBox unitBox = new() { Width = 65 };
     private readonly EspressoComboBox dateComparisonBox = new() { Width = 115 };
     private readonly EspressoDatePicker datePicker = new() { Width = 130 };
@@ -33,7 +33,7 @@ public sealed class RuleEditorForm : Form
 
     public RuleEditorForm(OrganizationRule? rule = null)
     {
-        Text = rule is null ? "Yeni kural" : "Kuralı düzenle";
+        Text = rule is null ? UiText.NewRule : UiText.EditRule;
         Size = new Size(820, 680);
         MinimumSize = new Size(660, 460);
         StartPosition = FormStartPosition.CenterParent;
@@ -45,9 +45,9 @@ public sealed class RuleEditorForm : Form
         ruleId = rule?.Id ?? Guid.NewGuid();
         originalSize = rule?.SizeInBytes;
 
-        sizeComparisonBox.Items.AddRange(["Büyük (>)", "Küçük (<)"]);
+        sizeComparisonBox.Items.AddRange(["Greater than (>)", "Less than (<)"]);
         unitBox.Items.AddRange(["KB", "MB"]);
-        dateComparisonBox.Items.AddRange(["Önce", "Sonra"]);
+        dateComparisonBox.Items.AddRange(["Before", "After"]);
         sizeComparisonBox.SelectedIndex = (int)(rule?.SizeComparison ?? SizeComparison.GreaterThan);
         dateComparisonBox.SelectedIndex = (int)(rule?.DateComparison ?? DateComparison.Before);
         unitBox.SelectedIndex = 0;
@@ -87,30 +87,30 @@ public sealed class RuleEditorForm : Form
 
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         for (int i = 0; i < 9; i++) layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        var nameGroup = FieldGroup(new Label { Text = "Kural adı", AutoSize = true }, nameBox);
+        var nameGroup = FieldGroup(new Label { Text = UiText.RuleName, AutoSize = true }, nameBox);
         layout.Controls.Add(nameGroup, 0, 0);
         nameBox.Margin = new Padding(0, 3, 0, 10);
 
-        var targetLabel = WithHelp(new Label { Text = "Hedef klasör", AutoSize = true },
-            "Kurala uyan dosyaların taşınacağı yerdir; kaynak klasör değildir. Yolu elle yazabilir veya Seç düğmesini kullanabilirsiniz. Eksik klasör yalnızca taşımayı onayladıktan sonra oluşturulur.");
+        var targetLabel = WithHelp(new Label { Text = UiText.DestinationFolder, AutoSize = true },
+            "Where matching files will be moved, not the folder to scan. Enter a path or use Browse. A missing folder is created only after you approve a move.");
         var targetPanel = new TableLayoutPanel
         {
             Dock = DockStyle.Top, AutoSize = true, ColumnCount = 2, RowCount = 2, Margin = new Padding(0, 0, 0, 14)
         };
         targetPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        targetPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 75));
+        targetPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 110));
         targetBox.Margin = new Padding(0, 3, 6, 3);
-        var browse = new EspressoButton { Text = "Seç…", AutoSize = true, Dock = DockStyle.Top, Margin = Padding.Empty };
+        var browse = new EspressoButton { Text = UiText.Browse, AutoSize = true, Dock = DockStyle.Top, Margin = Padding.Empty };
         browse.Click += (_, _) =>
         {
-            using var dialog = new FolderBrowserDialog { ShowNewFolderButton = false, Description = "Kuralın hedef klasörünü seçin" };
+            using var dialog = new FolderBrowserDialog { ShowNewFolderButton = false, Description = "Choose the rule's destination folder" };
             if (dialog.ShowDialog(this) == DialogResult.OK) targetBox.Text = dialog.SelectedPath;
         };
         targetPanel.Controls.Add(targetBox, 0, 0);
         targetPanel.Controls.Add(browse, 1, 0);
         var targetHint = new Label
         {
-            Text = "Tam yolu yazın veya Seç düğmesini kullanın. Eksik klasör yalnızca onaylı taşımada oluşturulur.",
+            Text = "Enter a full path or use Browse. Missing folders are created only during an approved move.",
             AutoSize = true, Dock = DockStyle.Top, ForeColor = EspressoTheme.Muted,
             Margin = new Padding(0, 3, 0, 0)
         };
@@ -118,9 +118,9 @@ public sealed class RuleEditorForm : Form
         targetPanel.SetColumnSpan(targetHint, 2);
         layout.Controls.Add(FieldGroup(targetLabel, targetPanel), 0, 1);
         AddCondition(layout, 2, nameCondition, keywordsControl,
-            "Kelimeleri ayrı ayrı ekleyin. Eklenen kelimelerden herhangi biri dosya adında geçerse bu koşul sağlanır. Büyük/küçük harf fark etmez.");
+            "Add keywords individually. The file name must contain at least one keyword. Matching is not case-sensitive.");
         AddCondition(layout, 3, extensionCondition, extensionsControl,
-            "Uzantıları ayrı ayrı ekleyin: pdf, pptx gibi. Nokta otomatik eklenir. Dosyanın uzantısının listedekilerden biri olması yeterlidir.");
+            "Add extensions individually, such as pdf or pptx. A leading dot is added automatically. Any listed extension can match.");
         var sizePanel = new FlowLayoutPanel
         {
             Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
@@ -128,7 +128,7 @@ public sealed class RuleEditorForm : Form
         };
         sizePanel.Controls.AddRange([sizeComparisonBox, sizeBox, unitBox]);
         AddCondition(layout, 4, sizeCondition, sizePanel,
-            "Dosya boyutu girilen değerden büyük veya küçük olmalıdır. Eşit boyut eşleşmez. 1 MB = 1024 KB.");
+            "The file size must be greater or less than this value. Equal sizes do not match. 1 MB = 1024 KB.");
         var datePanel = new FlowLayoutPanel
         {
             Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
@@ -136,10 +136,10 @@ public sealed class RuleEditorForm : Form
         };
         datePanel.Controls.AddRange([dateComparisonBox, datePicker]);
         AddCondition(layout, 5, dateCondition, datePanel,
-            "Dosyanın son değiştirilme günü seçilen tarihten önce veya sonra olmalıdır. Aynı gün eşleşmez; saat dikkate alınmaz.");
+            "The file's last modified date must be before or after this date. The same day does not match; the time is ignored.");
         var help = new Label
         {
-            Text = "Her listede herhangi bir değerin eşleşmesi yeterlidir. Seçili farklı koşulların tamamı sağlanmalıdır. Örnek: (lecture veya ders) ve (.pdf veya .pptx). Etikete tıklayarak kaldırabilirsiniz.",
+            Text = "Any value within a list can match. All enabled condition types must match. Example: (lecture OR course) AND (.pdf OR .pptx). Click a tag to remove it.",
             Dock = DockStyle.Top, AutoSize = true, ForeColor = EspressoTheme.Muted,
             Margin = new Padding(0, 4, 0, 12)
         };
@@ -147,20 +147,20 @@ public sealed class RuleEditorForm : Form
         layout.Layout += (_, _) => help.MaximumSize = new Size(Math.Max(1, layout.ClientSize.Width), 0);
 
         layout.Controls.Add(WithHelp(activeBox,
-            "Aktif kurallar eşleştirmeye katılır. Pasif kurallar kayıtlı kalır ama dosyalarla eşleştirilmez."), 0, 7);
+            "Active rules are used to match files. Inactive rules remain saved but are not applied."), 0, 7);
         var buttons = new FlowLayoutPanel
         {
             Dock = DockStyle.Fill, AutoSize = true, FlowDirection = FlowDirection.RightToLeft,
             WrapContents = false, Padding = new Padding(16, 8, 16, 12), Margin = Padding.Empty,
             BackColor = EspressoTheme.Background
         };
-        var save = new EspressoButton { Text = "Kaydet", AutoSize = true };
-        var cancel = new EspressoButton { Text = "Vazgeç", DialogResult = DialogResult.Cancel, AutoSize = true };
+        var save = new EspressoButton { Text = UiText.Save, AutoSize = true };
+        var cancel = new EspressoButton { Text = UiText.Cancel, DialogResult = DialogResult.Cancel, AutoSize = true };
         save.Click += Save_Click;
         buttons.Controls.AddRange([save, cancel]);
         // Butonlar kaydırılan içerikten ayrıdır; kısa pencerede de erişilebilir kalır.
         viewport.SetContent(layout);
-        shell.Controls.Add(EspressoLayout.Header(Text, "Koşulları ve hedef klasörü belirle."), 0, 0);
+        shell.Controls.Add(EspressoLayout.Header(Text, "Choose conditions and a destination folder."), 0, 0);
         shell.Controls.Add(viewportCard, 0, 1);
         shell.Controls.Add(buttons, 0, 2);
         AcceptButton = save;
@@ -182,7 +182,7 @@ public sealed class RuleEditorForm : Form
             Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
             WrapContents = false, Margin = new Padding(0, 0, 8, 10)
         };
-        var icon = new HelpIcon { AccessibleName = label.Text + " hakkında yardım" };
+        var icon = new HelpIcon { AccessibleName = label.Text + " help" };
         helpToolTip.SetToolTip(icon, explanation);
         panel.Controls.Add(label);
         panel.Controls.Add(icon);
@@ -211,18 +211,18 @@ public sealed class RuleEditorForm : Form
     {
         if (nameCondition.Checked && (!keywordsControl.CommitPending(out var nameError) || keywordsControl.Values.Count == 0))
         {
-            MessageBox.Show(this, nameError ?? "En az bir anahtar kelime ekleyin.", "Kural doğrulama");
+            Sift.Forms.AppDialog.Show(this, nameError ?? "Add at least one keyword.", "Rule Validation");
             return;
         }
         if (extensionCondition.Checked && (!extensionsControl.CommitPending(out var extensionError) || extensionsControl.Values.Count == 0))
         {
-            MessageBox.Show(this, extensionError ?? "En az bir uzantı ekleyin.", "Kural doğrulama");
+            Sift.Forms.AppDialog.Show(this, extensionError ?? "Add at least one extension.", "Rule Validation");
             return;
         }
         decimal bytes = sizeBox.Value * (unitBox.SelectedIndex == 0 ? 1024m : 1024m * 1024);
         if (sizeCondition.Checked && bytes > long.MaxValue)
         {
-            MessageBox.Show(this, "Boyut değeri çok büyük.", "Kural doğrulama");
+            Sift.Forms.AppDialog.Show(this, "The size value is too large.", "Rule Validation");
             return;
         }
         string targetPath;
@@ -235,8 +235,8 @@ public sealed class RuleEditorForm : Form
         }
         catch (Exception ex) when (ex is ArgumentException or NotSupportedException or IOException or UnauthorizedAccessException or SecurityException)
         {
-            MessageBox.Show(this, "Hedef klasör yolu kullanılamıyor. Tam bir klasör yolu girin.\n" + ex.Message,
-                "Kural doğrulama", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            Sift.Forms.AppDialog.Show(this, "The destination path is unavailable. Enter a full folder path.\n" + ex.Message,
+                "Rule Validation", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             targetBox.Focus();
             return;
         }
@@ -254,7 +254,7 @@ public sealed class RuleEditorForm : Form
         };
         if (RuleValidation.GetError(rule) is string error)
         {
-            MessageBox.Show(this, error, "Kural doğrulama", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            Sift.Forms.AppDialog.Show(this, error, "Rule Validation", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
         SavedRule = rule;

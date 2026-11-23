@@ -36,7 +36,7 @@ internal static partial class Program
         var help = Field<ToolTip>(editor, "helpToolTip");
         var icons = Descendants(editor).OfType<Label>().Where(c => c.Text == "?").ToList();
         Check(icons.Count == 6 && icons.All(icon => !string.IsNullOrEmpty(help.GetToolTip(icon))), "Six help icons have tooltips");
-        Check(icons.Any(icon => help.GetToolTip(icon)?.Contains("kaynak klasör değildir") == true), "Target help distinguishes destination from source");
+        Check(icons.Any(icon => help.GetToolTip(icon)?.Contains("not the folder to scan") == true), "Target help distinguishes destination from source");
 
         using var values = new RuleValueListControl(true);
         Check(!values.TryAdd(" ", out _), "Reject empty chip");

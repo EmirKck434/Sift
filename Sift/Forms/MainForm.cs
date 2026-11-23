@@ -16,45 +16,96 @@ public partial class MainForm : Form
     private int scanVersion;
     private readonly IRuleRepository ruleRepository;
     private readonly IFileHistoryRepository historyRepository;
-    private bool closingAfterWatchStop;
+    private readonly AutomaticOrganizationController automatic;
+    private readonly FileOperationCoordinator coordinator;
+    private readonly AppSettingsService? settingsService;
+    private readonly bool ownsAutomatic;
+    private bool closing, allowStandaloneClose;
+    private Task? standaloneExit;
+    private int scanJobs;
+    private EspressoTabControl? navigationTabs;
+    private readonly Label lifecycleStatus = new() { Dock = DockStyle.Bottom, AutoSize = true, Visible = false, BackColor = EspressoTheme.Surface, ForeColor = EspressoTheme.Warning, Padding = new Padding(12) };
 
     public MainForm() : this(new JsonRuleRepository()) { }
 
-    public MainForm(IRuleRepository ruleRepository, IFileHistoryRepository? historyRepository = null)
+    public event EventHandler<FormClosingEventArgs>? CloseRequested;
+    public event EventHandler? ExitRequested;
+    public bool HasModalInteraction => automaticControl.HasUiOperation || previewControl.IsMoving || !Enabled
+        || Application.OpenForms.Cast<Form>().Any(f => f != this && f.Visible && (f.Modal || f.Owner == this));
+    public void SelectAutomaticScreen() { if (navigationTabs is not null) navigationTabs.SelectedIndex = 3; }
+    public Task ConfirmAutomaticStartAsync(bool resume) => automaticControl.StartWithConfirmationAsync(resume);
+    public void ShowLifecycleStatus(string text)
+    { lifecycleStatus.Text = text; lifecycleStatus.Visible = true; }
+
+    private void HandleClosing(object? sender, FormClosingEventArgs e)
+    {
+        if (CloseRequested is not null) { CloseRequested(this, e); return; }
+        if (e.CloseReason == CloseReason.WindowsShutDown) { RequestShutdown(true); return; }
+        if (allowStandaloneClose) return;
+        e.Cancel = true;
+        standaloneExit ??= FinishStandaloneExitAsync();
+    }
+    private async Task FinishStandaloneExitAsync()
+    {
+        try
+        {
+            await PrepareForExitAsync();
+            if (ownsAutomatic) await automatic.DisposeAsync();
+            allowStandaloneClose = true; Close();
+        }
+        catch (Exception ex) { ShowLifecycleStatus("Unable to exit; waiting for file operations. " + ex.Message); }
+    }
+    public void RequestShutdown(bool systemShutdown = false)
+    {
+        closing = true;
+        automatic.RequestShutdown(); coordinator.BeginShutdown();
+        scanCancellation?.Cancel(); previewControl.RequestShutdown(systemShutdown);
+        foreach (var history in OwnedForms.OfType<FileHistoryForm>()) history.RequestShutdown(systemShutdown);
+        if (!systemShutdown)
+        {
+            ShowLifecycleStatus("Sift is closing. Waiting for active moves, Undo and history writes. Please respond to any open confirmation dialog.");
+            foreach (Control control in Controls) if (control != lifecycleStatus) control.Enabled = false;
+        }
+    }
+    public async Task PrepareForExitAsync()
+    {
+        RequestShutdown();
+        await automatic.StopAsync("Exiting Sift; pending tasks have been cancelled.");
+        foreach (var history in OwnedForms.OfType<FileHistoryForm>().ToArray())
+        { await history.WaitForIdleAsync(); history.Close(); }
+        // Diğer modal düzenleme pencereleri dosya taşımaz. Açık modal pencere
+        // kullanıcı tarafından kapatılana kadar UI mesaj döngüsü canlı kalır.
+        while (automaticControl.HasUiOperation || OwnedForms.Any(f => f.Visible && f.Modal)) await Task.Delay(40);
+        await previewControl.WaitForIdleAsync();
+        while (scanJobs > 0) await Task.Delay(40);
+        await coordinator.WaitForIdleAsync();
+    }
+
+    public MainForm(IRuleRepository ruleRepository, IFileHistoryRepository? historyRepository = null,
+        AutomaticOrganizationController? automatic = null, FileOperationCoordinator? coordinator = null, AppSettingsService? settings = null)
     {
         this.ruleRepository = ruleRepository;
         this.historyRepository = historyRepository ?? new JsonFileHistoryRepository();
+        this.coordinator = coordinator ?? new FileOperationCoordinator();
+        this.automatic = automatic ?? new AutomaticOrganizationController(ruleRepository, this.historyRepository, this.coordinator);
+        ownsAutomatic = automatic is null;
+        settingsService = settings;
         InitializeComponent();
+        Controls.Add(lifecycleStatus); lifecycleStatus.BringToFront();
+        Layout += (_, _) => lifecycleStatus.MaximumSize = new Size(Math.Max(1, ClientSize.Width), 0);
         Shown += async (_, _) => await previewControl.InspectHistoryAsync();
         FormClosed += (_, _) => scanCancellation?.Cancel();
         Disposed += (_, _) => scanCancellation?.Cancel();
-        FormClosing += async (_, e) =>
-        {
-            if (previewControl.IsMoving)
-            {
-                e.Cancel = true;
-                MessageBox.Show(this, "Taşıma veya geri alma sürüyor. Pencereyi kapatmadan önce işlemin bitmesini bekleyin.",
-                    "İşlem sürüyor", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                return;
-            }
-            if (automaticControl.State is AutomaticState.Starting or AutomaticState.Watching or AutomaticState.Stopping)
-            {
-                e.Cancel = true;
-                if (closingAfterWatchStop) return;
-                closingAfterWatchStop = true;
-                await automaticControl.StopAsync("Pencere kapatılıyor; izleme ve bekleyen işler durduruldu.");
-                closingAfterWatchStop = false;
-                if (!IsDisposed) Close();
-            }
-        };
+        FormClosing += HandleClosing;
+        Disposed += (_, _) => { if (ownsAutomatic) this.automatic.RequestShutdown(); };
     }
 
     private async void SelectFolderButton_Click(object? sender, EventArgs e)
     {
-        if (previewControl.IsMoving || automaticControl.IsMovingFile) return;
+        if (closing || previewControl.IsMoving || automaticControl.IsMovingFile) return;
         using var dialog = new FolderBrowserDialog
         {
-            Description = "Dosyalarını listelemek istediğiniz klasörü seçin.",
+            Description = "Choose a folder to view its files.",
             UseDescriptionForTitle = true,
             ShowNewFolderButton = false
         };
@@ -62,7 +113,7 @@ public partial class MainForm : Form
         if (dialog.ShowDialog(this) != DialogResult.OK)
             return;
 
-        if (previewControl.IsMoving || automaticControl.IsMovingFile) return;
+        if (closing || previewControl.IsMoving || automaticControl.IsMovingFile) return;
 
         folderPathTextBox.Text = dialog.SelectedPath;
         await RefreshFilesAsync();
@@ -70,7 +121,7 @@ public partial class MainForm : Form
 
     private async void ScanOptions_Changed(object? sender, EventArgs e)
     {
-        if (previewControl.IsMoving || automaticControl.IsMovingFile) return;
+        if (closing || previewControl.IsMoving || automaticControl.IsMovingFile) return;
         UpdatePreviewSource();
         await RefreshFilesAsync();
     }
@@ -80,43 +131,46 @@ public partial class MainForm : Form
 
     private async Task RefreshFilesAsync()
     {
-        if (string.IsNullOrWhiteSpace(folderPathTextBox.Text)) return;
+        if (closing || string.IsNullOrWhiteSpace(folderPathTextBox.Text)) return;
         scanCancellation?.Cancel();
         using var cancellation = new CancellationTokenSource();
         scanCancellation = cancellation;
+        scanJobs++;
         int version = ++scanVersion;
         string path = folderPathTextBox.Text;
         var options = new ScanOptions(showHiddenCheckBox.Checked, includeSubfoldersCheckBox.Checked);
         filesGrid.DataSource = null;
         currentFiles = [];
-        statusLabel.Text = "Dosyalar okunuyor…";
+        statusLabel.Text = "Loading files…";
 
         try
         {
             // Dosya sistemi okuması UI iş parçacığını meşgul etmez.
             var result = await Task.Run(() => fileListingService.Scan(path, options, cancellation.Token));
-            if (IsDisposed || Disposing || version != scanVersion)
+            if (closing || IsDisposed || Disposing || version != scanVersion)
                 return;
 
             currentFiles = result.Files;
             BindSortedFiles();
-            statusLabel.Text = $"Toplam {result.Files.Count:N0} dosya • Okunamadığı için atlanan: {result.SkippedItems:N0}"
-                + (result.Files.Count == 0 ? " • Seçeneklere uygun dosya bulunamadı." : "");
+            statusLabel.Text = $"{result.Files.Count:N0} files • Skipped (unreadable): {result.SkippedItems:N0}"
+                + (result.Files.Count == 0 ? " • No files match the scan options." : "");
         }
         catch (OperationCanceledException) { }
         catch (Exception ex) when (ex is UnauthorizedAccessException or IOException or SecurityException)
         {
-            if (IsDisposed || Disposing || version != scanVersion)
+            if (closing || IsDisposed || Disposing || version != scanVersion)
                 return;
 
-            statusLabel.Text = "Dosyalar listelenemedi. Başka bir klasör seçebilirsiniz.";
+            statusLabel.Text = "Unable to list files. Try another folder.";
             string message = ex is UnauthorizedAccessException or SecurityException
-                ? "Bu klasöre veya içindeki dosyalara erişim izniniz yok. Erişebildiğiniz başka bir klasör seçin."
-                : "Klasör veya dosya bilgileri okunamadı. Klasör kaldırılmış, bağlantısı kesilmiş veya bir dosya listeleme sırasında değişmiş olabilir. Tekrar deneyin.";
-            MessageBox.Show(this, message, "Klasör okunamadı", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                ? "You do not have permission to access this folder or its files. Choose another folder."
+                : "Unable to read folder or file information. The folder may be unavailable, or a file may have changed during scanning. Try again.";
+            if (!Visible) { ShowLifecycleStatus(message); return; }
+            Sift.Forms.AppDialog.Show(this, message, "Unable to Read Folder", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
         finally
         {
+            scanJobs--;
             if (version == scanVersion) scanCancellation = null;
         }
     }
@@ -152,8 +206,8 @@ public partial class MainForm : Form
             column.HeaderCell.SortGlyphDirection = SortOrder.None;
             column.HeaderText = sorted ? $"{title}  {(sortDescending ? "▼" : "▲")}" : title;
             column.HeaderCell.ToolTipText = sorted
-                ? $"{title}: {(sortDescending ? "azalan" : "artan")} sıralama. Yönü değiştirmek için tıklayın."
-                : $"{title} sütununa göre sıralamak için tıklayın.";
+                ? $"{title}: {(sortDescending ? "descending" : "ascending")} order. Click to reverse the sort order."
+                : $"Click to sort by {title}.";
         }
     }
 }

@@ -13,13 +13,21 @@ yanlış pozitif olduğunu kanıtlamaz. Aşağıdaki komutlar kullanım örneği
 
 Grup çalışma zamanında yüklenmez; `.csproj` içindeki koşullu `Compile` öğeleriyle
 seçilir. `EnableDefaultCompileItems=false` ile otomatik `.cs` toplama kapalıdır;
-ortak `Program`, `TestWorkspace`, `LogicTests`, `PreviewTests`, `IsolationTests`, `MoveTests`, `UndoTests` ve `AutomaticTests`
+ortak `Program`, `TestWorkspace`, `LogicTests`, `PreviewTests`, `IsolationTests`, `MoveTests`, `UndoTests`, `AutomaticTests` ve `BackgroundTests`
 açıkça listelenir. Yeni dosya, projeye açıkça eklenmeden derlenmez.
-Varsayılan derlemeye `UiTests`, `UiPreviewTests`, `VisualTests` ve
+Varsayılan derlemeye `UiTests`, `UiPreviewTests`, `BackgroundUiTests`, `VisualTests` ve
 `PermissionTests` dahil edilmez. `--visual` çalışma zamanı seçeneği kullanılmaz.
 Ek paket ve süreç başlatma kodu yoktur. Taşıma/önizleme testleri artık üretimdeki
 sabit Windows API bildirimlerini de kullanır; yalnızca yerel NTFS üzerinde tasarlanmıştır.
 Native API kapsamı ve sınırları [taşıma belgesinde](tasima.md) açıklanır.
+
+`BackgroundTests` saf kapanış kararlarını, izole ayar JSON'unu, bozuk/okunamayan
+ayarların korunmasını, sahte başlangıç deposunda sahiplik ve yarım kayıt niyetini,
+çıkış kapısının aktif taşıma/geçmişi beklemesini, yeni envanterle devamı ve benzersiz
+adlı mutex/event sinyalini kapsar. Gerçek HKCU başlangıcı değiştirilmez; dış süreç
+başlatılmaz. `BackgroundUiTests` yalnızca Ui/Visual grubunda ayar ekranını aynı
+sahte başlangıç deposuyla kullanır. Gerçek shell/tray ve oturum kapanışı için
+[ayrı manuel kontrol listesi](arka-plan.md) uygulanır.
 
 Otomatik düzenleme kaynakları başlangıç dosyalarının dışlanması, kaçırılan olayın
 periyodik taramayla bulunması, geçici ad/rename, özel erişim, iki snapshot,

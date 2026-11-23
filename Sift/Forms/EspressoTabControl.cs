@@ -47,7 +47,7 @@ internal sealed class EspressoTabControl : TabControl
                 var button = new EspressoButton
                 {
                     Text = page.Text, AccessibleName = page.Text, IsNavigation = true,
-                    Glyph = sidebar ? i switch { 0 => "folder", 1 => "filter", 2 => "eye", _ => "automatic" } : null,
+                    Glyph = sidebar ? i switch { 0 => "folder", 1 => "filter", 2 => "eye", 3 => "automatic", _ => "settings" } : null,
                     TabIndex = i, UseVisualStyleBackColor = false
                 };
                 button.Click += (_, _) => { if (page.Enabled) tabs.SelectedIndex = index; };

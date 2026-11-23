@@ -46,6 +46,13 @@ internal static class EspressoLayout
             graphics.DrawBezier(pen, 2, 12, 7, 21, 17, 21, 22, 12);
             graphics.DrawEllipse(pen, 9, 9, 6, 6);
         }
+        else if (kind == "settings")
+        {
+            graphics.DrawEllipse(pen, 5, 5, 14, 14);
+            graphics.DrawEllipse(pen, 9, 9, 6, 6);
+            graphics.DrawLine(pen, 12, 2, 12, 5); graphics.DrawLine(pen, 12, 19, 12, 22);
+            graphics.DrawLine(pen, 2, 12, 5, 12); graphics.DrawLine(pen, 19, 12, 22, 12);
+        }
         else if (kind == "automatic")
         {
             graphics.DrawLines(pen, new Point[] { new(4, 8), new(8, 4), new(18, 4), new(21, 8) });

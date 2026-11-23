@@ -53,13 +53,13 @@ internal static partial class Program
         var grid = Field<DataGridView>(preview, "grid");
         var noSource = (Task)Invoke(preview, "GeneratePreviewAsync")!;
         noSource.GetAwaiter().GetResult();
-        Check(Field<Label>(preview, "stateLabel").Text.Contains("kaynak klasör seçin"), "Preview UI explains missing source");
+        Check(Field<Label>(preview, "stateLabel").Text.Contains("Choose a source folder"), "Preview UI explains missing source");
         Field<TextBox>(form, "folderPathTextBox").Text = source;
         var generation = (Task)Invoke(preview, "GeneratePreviewAsync")!;
         PumpUntil(() => generation.IsCompleted);
         generation.GetAwaiter().GetResult();
         Check(!preview.IsStale && ((List<PreviewItem>)grid.DataSource!).Count == 2, "Preview UI creates fresh result");
-        Check(Field<Label>(preview, "summaryLabel").Text.Contains("Eşleşen: 1"), "Preview UI summary counts");
+        Check(Field<Label>(preview, "summaryLabel").Text.Contains("Matched: 1"), "Preview UI summary counts");
         Check(grid.AllowUserToResizeColumns, "Preview columns resizable");
         var click = new DataGridViewCellMouseEventArgs(0, -1, 0, 0, new MouseEventArgs(MouseButtons.Left, 1, 0, 0, 0));
         Invoke(preview, "Grid_ColumnHeaderMouseClick", grid, click);
@@ -92,8 +92,8 @@ internal static partial class Program
         older.GetAwaiter().GetResult();
         Check(!concurrent.IsStale && ((List<PreviewItem>)Field<DataGridView>(concurrent, "grid").DataSource!).Count == 2, "Old in-flight preview cannot overwrite new result");
 
-        var tabs = Descendants(form).OfType<TabControl>().Single(t => t.TabPages.Cast<TabPage>().Any(p => p.Text == "Dosyalar"));
-        Check(tabs.TabPages.Cast<TabPage>().Any(p => p.Text == "Önizleme"), "Main window includes preview tab");
+        var tabs = Descendants(form).OfType<TabControl>().Single(t => t.TabPages.Cast<TabPage>().Any(p => p.Text == "Files"));
+        Check(tabs.TabPages.Cast<TabPage>().Any(p => p.Text == "Preview"), "Main window includes preview tab");
         Field<TextBox>(form, "folderPathTextBox").Text = source;
         generation = (Task)Invoke(preview, "GeneratePreviewAsync")!;
         PumpUntil(() => generation.IsCompleted);
@@ -112,7 +112,7 @@ internal static partial class Program
         using var cancelled = new PreviewControl(repository, CreateMoveService(probe), message =>
         {
             confirmations++;
-            Check(message.Contains("Çakışmalı") && message.Contains("atlanacak"), "Confirmation includes planned/conflict/skip counts");
+            Check(message.Contains("Conflicts") && message.Contains("skipped"), "Confirmation includes planned/conflict/skip counts");
             return false;
         });
         cancelled.CreateControl();
@@ -196,7 +196,7 @@ internal static partial class Program
         Check(gated.Moves == 1 && completed == 1, "Confirmed plan executes once and signals file-list refresh");
         Check(approved.IsStale && !Field<Button>(approved, "moveButton").Enabled, "Completed plan cannot be reused");
         var rows = (List<FileMoveItem>)Field<DataGridView>(approved, "resultGrid").DataSource!;
-        Check(rows.Single().Status == FileMoveStatus.Moved && rows.Single().StatusText == "Taşındı", "Move results visible with text status");
+        Check(rows.Single().Status == FileMoveStatus.Moved && rows.Single().StatusText == "Moved", "Move results visible with text status");
         TestMoveStopUi(root);
     }
 
@@ -228,7 +228,7 @@ internal static partial class Program
             var stop = Field<Button>(preview, "stopButton");
             Check(stop.Enabled, "Stop enabled while batch is active");
             Invoke(stop, "OnClick", EventArgs.Empty);
-            Check(!stop.Enabled && Field<Label>(preview, "stateLabel").Text.Contains("geri alınmaz"),
+            Check(!stop.Enabled && Field<Label>(preview, "stateLabel").Text.Contains("cannot be cancelled"),
                 "Stop is cooperative and explains completed operations cannot be undone");
         }
         finally { release.Set(); }
@@ -237,8 +237,8 @@ internal static partial class Program
         var rows = (List<FileMoveItem>)Field<DataGridView>(preview, "resultGrid").DataSource!;
         Check(rows.Single().Status == FileMoveStatus.Skipped && files.FileExists(fixture.Item.SourcePath),
             "Stop before commit preserves source and reports skipped");
-        Check(Field<Label>(preview, "resultLabel").Text.Contains("Taşınan: 0")
-            && Field<Label>(preview, "resultLabel").Text.Contains("Durdurma"), "Stop UI reports actual zero success only when no move committed");
+        Check(Field<Label>(preview, "resultLabel").Text.Contains("Moved: 0")
+            && Field<Label>(preview, "resultLabel").Text.Contains("Stop requested"), "Stop UI reports actual zero success only when no move committed");
     }
 
     private static void TestMoveVersionAndInteractionUi(string root)
@@ -285,8 +285,8 @@ internal static partial class Program
         var resultRows = (List<FileMoveItem>)Field<DataGridView>(preview, "resultGrid").DataSource!;
         Check(resultRows.Single().Status == FileMoveStatus.Moved && probe.Moves == 1, "Real committed move remains visible despite invalidation and late cancellation");
         var resultLabel = Field<Label>(preview, "resultLabel");
-        Check(resultLabel.Text.Contains(fixture.SourceFolder) && resultLabel.Text.Contains("önceki plana")
-            && resultLabel.Text.Contains("Taşınan: 1"), "Old result states approved source, separate plan context and real counts");
+        Check(resultLabel.Text.Contains(fixture.SourceFolder) && resultLabel.Text.Contains("earlier plan")
+            && resultLabel.Text.Contains("Moved: 1"), "Old result states approved source, separate plan context and real counts");
         preview.InvalidatePreview("Another change");
         Check(((List<FileMoveItem>)Field<DataGridView>(preview, "resultGrid").DataSource!).Count == 1, "Subsequent invalidation does not erase real operation results");
         task = (Task)Invoke(preview, "GeneratePreviewAsync")!;
@@ -297,7 +297,7 @@ internal static partial class Program
 
         using var form = new MainForm(repository, files.HistoryRepository());
         form.CreateControl();
-        var tabs = Descendants(form).OfType<TabControl>().Single(t => t.TabPages.Cast<TabPage>().Any(p => p.Text == "Dosyalar"));
+        var tabs = Descendants(form).OfType<TabControl>().Single(t => t.TabPages.Cast<TabPage>().Any(p => p.Text == "Files"));
         tabs.SelectedIndex = 2;
         var mainPreview = Field<PreviewControl>(form, "previewControl");
         var movingProperty = typeof(PreviewControl).GetProperty(nameof(PreviewControl.IsMoving))!;

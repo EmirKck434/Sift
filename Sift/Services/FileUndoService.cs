@@ -19,18 +19,18 @@ public sealed class FileUndoService
     {
         var ids = historyIds.Distinct().ToArray();
         if (!isConfirmed || token.IsCancellationRequested)
-            return new(ids.Select(id => new FileUndoItem(id, "", FileUndoStatus.Skipped, "Onay yok veya işlem durduruldu; hiçbir dosyaya dokunulmadı.")).ToArray());
+            return new(ids.Select(id => new FileUndoItem(id, "", FileUndoStatus.Skipped, "Confirmation was not given or the operation was stopped. No files were changed.")).ToArray());
         coordinator.StopAutomatic();
         IDisposable operationLease;
         try { operationLease = coordinator.Enter(token); }
         catch (OperationCanceledException)
-        { return new(ids.Select(id => new FileUndoItem(id, "", FileUndoStatus.Skipped, "İşlem sırası beklenirken durduruldu.")).ToArray()); }
+        { return new(ids.Select(id => new FileUndoItem(id, "", FileUndoStatus.Skipped, "Stopped while waiting for another file operation.")).ToArray()); }
         using var coordinatedOperation = operationLease;
         coordinator.StopAutomatic();
         IFileHistorySession session;
         try { session = history.Open(); }
         catch (Exception ex) when (FileMoveService.IsHistoryError(ex))
-        { return new(ids.Select(id => new FileUndoItem(id, "", FileUndoStatus.Failed, "Geçmiş okunamadı; dosya değiştirilmedi. " + ex.Message)).ToArray()); }
+        { return new(ids.Select(id => new FileUndoItem(id, "", FileUndoStatus.Failed, "Unable to read history. The file was not changed. " + ex.Message)).ToArray()); }
         using var lease = session;
         var results = new List<FileUndoItem>();
         bool stop = false;
@@ -41,7 +41,7 @@ public sealed class FileUndoService
                 || !JsonFileHistoryRepository.IsValid(entry))
             {
                 results.Add(new(id, entry?.FileName ?? "", FileUndoStatus.Skipped,
-                    "Kayıt doğrulanmış bir taşıma değil, zaten geri alınmış veya işlem durdurulmuş. Dosya değiştirilmedi."));
+                    "This is not a verified move, it has already been undone, or the operation was stopped. The file was not changed."));
                 continue;
             }
             var outcome = moves.UndoOne(entry, session, token);

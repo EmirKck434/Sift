@@ -15,7 +15,10 @@ internal sealed class EspressoCheckBox : CheckBox
 
     public override Size GetPreferredSize(Size proposedSize)
     {
-        var text = TextRenderer.MeasureText(Text, Font);
+        int available = MaximumSize.Width > 0
+            ? Math.Max(1, MaximumSize.Width - LogicalToDeviceUnits(34) - Padding.Horizontal)
+            : int.MaxValue;
+        var text = TextRenderer.MeasureText(Text, Font, new Size(available, int.MaxValue), TextFormatFlags.WordBreak);
         return new(text.Width + LogicalToDeviceUnits(34) + Padding.Horizontal,
             Math.Max(text.Height + LogicalToDeviceUnits(10), LogicalToDeviceUnits(34)) + Padding.Vertical);
     }
@@ -34,7 +37,7 @@ internal sealed class EspressoCheckBox : CheckBox
         var text = new Rectangle(box.Right + LogicalToDeviceUnits(9), 0,
             Math.Max(1, Width - box.Right - LogicalToDeviceUnits(9)), Height);
         TextRenderer.DrawText(e.Graphics, Text, Font, text, Enabled ? EspressoTheme.Text : EspressoTheme.Muted,
-            TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine
+            TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.WordBreak
             | (ShowKeyboardCues ? 0 : TextFormatFlags.HidePrefix));
         if (Focused && ShowFocusCues) ControlPaint.DrawFocusRectangle(e.Graphics, Rectangle.Inflate(ClientRectangle, -1, -1), EspressoTheme.Copper, BackColor);
     }

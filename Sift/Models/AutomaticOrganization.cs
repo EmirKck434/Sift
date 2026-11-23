@@ -20,7 +20,7 @@ public sealed record WatchOptions
         if (PollInterval < TimeSpan.FromSeconds(1) || RescanInterval < PollInterval
             || QuietPeriod < TimeSpan.FromSeconds(5) || SnapshotInterval < TimeSpan.FromSeconds(2)
             || ReadyTimeout < QuietPeriod + SnapshotInterval || MaximumFiles is < 1 or > 50000)
-            throw new ArgumentException("İzleme süreleri veya dosya sınırı güvenli aralıkta değil.");
+            throw new ArgumentException("Monitoring intervals or file limits are outside the safe range.");
     }
 }
 
@@ -60,13 +60,13 @@ public sealed class AutomaticMoveAuthorization
     {
         if (Interlocked.Exchange(ref claimed, 1) != 0 || SessionId == Guid.Empty
             || !folder.Equals(Folder, StringComparison.OrdinalIgnoreCase) || items.Count != 1 || items[0] != approved)
-            throw new OperationCanceledException("Otomatik taşıma yetkisi bu plan için geçerli değil.");
+            throw new OperationCanceledException("Auto Organize authorization is not valid for this plan.");
         Validate();
     }
 
     internal void Validate()
     {
         token.ThrowIfCancellationRequested();
-        if (!stillCurrent()) throw new OperationCanceledException("İzleme oturumu, kaynak veya kurallar değişti. Otomatik taşıma reddedildi.");
+        if (!stillCurrent()) throw new OperationCanceledException("The monitoring session, source or rules have changed. The automatic move was rejected.");
     }
 }

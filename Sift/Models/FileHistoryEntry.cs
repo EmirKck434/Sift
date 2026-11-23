@@ -16,19 +16,19 @@ public sealed record FileHistoryEntry
     public string RuleName { get; init; } = "";
     public MoveOrigin Origin { get; init; } = MoveOrigin.Manual;
     public Guid? AutomaticSessionId { get; init; }
-    public string OriginText => Origin == MoveOrigin.Automatic ? "Otomatik" : "Manuel";
+    public string OriginText => Origin == MoveOrigin.Automatic ? UiText.Automatic : UiText.Manual;
     public required FileSnapshot Before { get; init; }
     public FileSnapshot? After { get; init; }
     public FileHistoryState State { get; init; }
     public string Detail { get; init; } = "";
     public string StatusText => State switch
     {
-        FileHistoryState.Moved => "Taşındı • geri alma için doğrulanacak",
-        FileHistoryState.Undone => "Geri alındı",
-        FileHistoryState.MoveFailed => "Taşıma tamamlanmadı",
-        FileHistoryState.MovePending => "Taşıma kaydı tamamlanmamış",
-        FileHistoryState.UndoPending => "Geri alma kaydı tamamlanmamış",
-        _ => "Belirsiz • geri alma kapalı"
+        FileHistoryState.Moved => "Moved • Verification required for Undo",
+        FileHistoryState.Undone => UiText.Undone,
+        FileHistoryState.MoveFailed => "Move Incomplete",
+        FileHistoryState.MovePending => "Move Record Incomplete",
+        FileHistoryState.UndoPending => "Undo Record Incomplete",
+        _ => "Uncertain • Undo Disabled"
     };
 }
 

@@ -5,6 +5,16 @@
 | Dosya | Sorumluluk |
 | --- | --- |
 | `Sift/Program.cs` | Uygulamanın başlangıç noktası |
+| `SiftApplicationContext.cs` | Pencereden bağımsız mesaj döngüsü, tray ve tek gerçek çıkış görevi |
+| `Forms/TrayController.cs` | NotifyIcon, koyu menü, bildirim ve ikon/menü temizliği |
+| `Forms/SettingsControl.cs` | Arka plan ve başlangıç tercihleri |
+| `Models/AppSettings.cs` | Varsayılan kapalı tercihler ve başlangıç sahiplik/niyet makbuzu |
+| `Data/JsonAppSettingsRepository.cs` | Ayar JSON doğrulaması, bozuk dosyayı koruma, atomik değiştirme |
+| `Services/AppSettingsService.cs` | Açık tercih ile ayar/registry güncellemesi ve kısmi hata durumu |
+| `Services/WindowsStartupService.cs` | Yalnızca HKCU ürün kaydı; tırnaklı tam Sift.exe yolu |
+| `Services/SingleInstanceService.cs` | Kullanıcıya özel global mutex ve oturuma özel Aç sinyali |
+| `Services/AutomaticOrganizationController.cs` | Ekran ve tray için ortak izleme komutları, duraklat/devam |
+| `Services/AppLifecyclePolicy.cs` | X, modal pencere, gerçek çıkış ve Windows kapanışı kararı |
 | `Forms/MainForm.cs` | Klasör seçimi, arka planda tarama ve kullanıcı mesajları |
 | `Forms/MainForm.Designer.cs` | Ana pencere ve yeniden boyutlanabilen kontroller |
 | `Forms/RuleEditorForm.cs` | Kural oluşturma ve düzenleme penceresi |

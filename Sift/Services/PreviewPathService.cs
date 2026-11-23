@@ -6,7 +6,7 @@ public static class PreviewPathService
     {
         if (string.IsNullOrWhiteSpace(path) || !Path.IsPathFullyQualified(path)
             || path.IndexOfAny(Path.GetInvalidPathChars()) >= 0 || path.StartsWith(@"\\?\") || path.StartsWith(@"\\.\"))
-            throw new ArgumentException("Geçerli bir tam hedef klasör yolu belirtilmeli.");
+            throw new ArgumentException("Enter a valid full destination folder path.");
         string fullPath = Path.GetFullPath(path);
         string root = Path.GetPathRoot(fullPath)!;
         foreach (string segment in fullPath[root.Length..].Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries))
@@ -17,7 +17,7 @@ public static class PreviewPathService
                 || (stem.Length == 4 && (stem.StartsWith("COM", StringComparison.OrdinalIgnoreCase) || stem.StartsWith("LPT", StringComparison.OrdinalIgnoreCase))
                     && "123456789¹²³".Contains(stem[3]));
             if (segment.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || segment.EndsWith('.') || segment.EndsWith(' ') || reserved)
-                throw new ArgumentException("Hedef klasör yolu geçersiz bir bölüm içeriyor.");
+                throw new ArgumentException("The destination folder path contains an invalid component.");
         }
         return Path.TrimEndingDirectorySeparator(fullPath);
     }
@@ -39,8 +39,8 @@ public static class PreviewPathService
         {
             var attributes = GetAttributesIfPresent(current);
             if (attributes is null) continue;
-            if ((attributes & FileAttributes.Directory) == 0) throw new IOException("Klasör yolunda bir dosya bulunuyor.");
-            if ((attributes & FileAttributes.ReparsePoint) != 0) throw new IOException("Klasör yolu bağlantı içeriyor; güvenli önizleme için atlandı.");
+            if ((attributes & FileAttributes.Directory) == 0) throw new IOException("The folder path contains a file where a folder is required.");
+            if ((attributes & FileAttributes.ReparsePoint) != 0) throw new IOException("The folder path contains a link and was skipped for safety.");
         }
     }
 }

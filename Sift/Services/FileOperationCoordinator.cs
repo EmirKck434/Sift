@@ -8,13 +8,16 @@ public sealed class FileOperationCoordinator
     private readonly SemaphoreSlim gate = new(1, 1);
     private readonly object sync = new();
     private Action? stopAutomatic;
+    private readonly CancellationTokenSource shutdown = new();
+    public bool IsClosing => shutdown.IsCancellationRequested;
 
     public IDisposable RegisterAutomaticStop(Action stop)
     {
         lock (sync)
         {
-            if (gate.CurrentCount == 0) throw new InvalidOperationException("Bir dosya işlemi sürüyor; izleme başlatılamaz.");
-            if (stopAutomatic is not null) throw new InvalidOperationException("Zaten açık bir otomatik izleme oturumu var.");
+            if (IsClosing) throw new InvalidOperationException("Sift is closing. New monitoring sessions cannot start.");
+            if (gate.CurrentCount == 0) throw new InvalidOperationException("A file operation is in progress. Monitoring cannot start.");
+            if (stopAutomatic is not null) throw new InvalidOperationException("An Auto Organize session is already running.");
             stopAutomatic = stop;
         }
         return new Lease(() => { lock (sync) if (stopAutomatic == stop) stopAutomatic = null; });
@@ -29,8 +32,17 @@ public sealed class FileOperationCoordinator
 
     internal IDisposable Enter(CancellationToken token)
     {
-        gate.Wait(token);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, shutdown.Token);
+        gate.Wait(linked.Token);
+        if (IsClosing) { gate.Release(); throw new OperationCanceledException("Sift is closing."); }
         return new Lease(() => gate.Release());
+    }
+
+    public void BeginShutdown() { shutdown.Cancel(); StopAutomatic(); }
+    public async Task WaitForIdleAsync()
+    {
+        await gate.WaitAsync().ConfigureAwait(false);
+        gate.Release();
     }
 
     private sealed class Lease(Action release) : IDisposable

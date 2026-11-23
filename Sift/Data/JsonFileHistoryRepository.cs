@@ -21,7 +21,7 @@ public sealed class JsonFileHistoryRepository : IFileHistoryRepository
     {
         path = Path.GetFullPath(filePath ?? DefaultFilePath);
         if (fileStore is not null && acquireLock is null)
-            throw new ArgumentException("Özel geçmiş deposu kendi sınırlandırılmış kilit mekanizmasını sağlamalıdır.");
+            throw new ArgumentException("A custom history store must provide its own scoped locking mechanism.");
         files = fileStore ?? new HistoryJsonFileStore();
         this.acquireLock = acquireLock ?? (() => AcquireProductionLock(path));
     }
@@ -37,9 +37,9 @@ public sealed class JsonFileHistoryRepository : IFileHistoryRepository
             catch (FileNotFoundException) { return new Session(this, lease, [], null); }
             // Üst dizin veya erişim hatası "boş geçmiş" sayılmaz.
             entries = JsonSerializer.Deserialize<List<FileHistoryEntry>>(json, Options)
-                ?? throw new JsonException("Geçmiş boş bir JSON değeri olamaz.");
+                ?? throw new JsonException("History cannot be a null JSON value.");
             if (entries.Any(e => !IsValid(e)) || entries.Select(e => e.Id).Distinct().Count() != entries.Count)
-                throw new JsonException("Geçmişte geçersiz/yinelenen kayıt var. Dosya korunuyor.");
+                throw new JsonException("History contains an invalid or duplicate record. The file is preserved.");
             return new Session(this, lease, entries, json);
         }
         catch { lease.Dispose(); throw; }
@@ -82,8 +82,8 @@ public sealed class JsonFileHistoryRepository : IFileHistoryRepository
         public void Save(FileHistoryEntry entry)
         {
             ObjectDisposedException.ThrowIf(disposed, this);
-            if (faulted) throw new IOException("Geçmiş oturumu yazma hatası sonrası kullanılamaz; yeniden yükleyin.");
-            if (!IsValid(entry)) throw new JsonException("Geçersiz geçmiş kaydı yazılmadı.");
+            if (faulted) throw new IOException("This history session cannot be used after a write error. Reload history.");
+            if (!IsValid(entry)) throw new JsonException("The invalid history record was not saved.");
             var next = entries.Where(e => e.Id != entry.Id).Append(entry).ToList();
             string temporary = owner.path + "." + Guid.NewGuid().ToString("N") + ".tmp";
             bool created = false;
@@ -92,7 +92,7 @@ public sealed class JsonFileHistoryRepository : IFileHistoryRepository
                 string? current;
                 try { current = owner.files.ReadAllText(owner.path); }
                 catch (FileNotFoundException) { current = null; }
-                if (current != expectedJson) throw new IOException("Geçmiş başka bir işlem tarafından değiştirildi/silindi; mevcut içerik korunuyor.");
+                if (current != expectedJson) throw new IOException("History was changed or deleted by another process. Existing contents are preserved.");
                 string json = JsonSerializer.Serialize(next, Options);
                 owner.files.WriteNewText(temporary, json);
                 created = true;
@@ -116,7 +116,7 @@ public sealed class JsonFileHistoryRepository : IFileHistoryRepository
                 Directory.CreateDirectory(existing.Last.PhysicalPath + "\\" + Path.GetFileName(missing));
                 var child = WindowsFileSafety.OpenDirectory(missing);
                 if (!WindowsFileSafety.SameParent(child.PhysicalPath, existing.Last.PhysicalPath))
-                { child.Dispose(); throw new IOException("Geçmiş klasörünün fiziksel yolu uyuşmuyor."); }
+                { child.Dispose(); throw new IOException("The history folder's physical path does not match."); }
                 existing.Add(child);
             }
         }
@@ -129,7 +129,7 @@ public sealed class JsonFileHistoryRepository : IFileHistoryRepository
             {
                 var identity = WindowsFileSafety.Identity(stream.SafeFileHandle, lockPath);
                 if (!WindowsFileSafety.SameParent(identity.PhysicalPath, chain.Last.PhysicalPath))
-                    throw new IOException("Geçmiş kilidinin fiziksel yolu uyuşmuyor.");
+                    throw new IOException("The history lock's physical path does not match.");
                 // Mevcut JSON bağlantı/hard link ise okunmaz; kilit dosyası kesilmez/silinmez.
                 if (PreviewPathService.GetAttributesIfPresent(file) is not null)
                 { using var handle = WindowsFileSafety.OpenFile(file, forMove: false); WindowsFileSafety.Identity(handle, file); }

@@ -18,7 +18,7 @@ public sealed class AutomaticOrganizationService : IAsyncDisposable
     private Session? active;
     private AutomaticState state;
     private string folder = "";
-    private string message = "Otomatik düzenleme kapalı. Başlatılmadıkça dosya işlenmez.";
+    private string message = "Auto Organize is off. No files are processed until you select Start.";
     private int pending, moved, skipped;
     private bool movingFile;
     private long revision;
@@ -32,7 +32,7 @@ public sealed class AutomaticOrganizationService : IAsyncDisposable
         internal readonly TaskCompletionSource<bool> Initialized = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal Task Worker = Task.CompletedTask;
         internal bool Finished;
-        internal string StopMessage = "İzleme durduruldu. Yeniden başlatmak kullanıcıya bırakıldı.";
+        internal string StopMessage = "Monitoring stopped. Select Start when you are ready to resume.";
     }
 
     public event Action<AutomaticProgress>? ProgressChanged;
@@ -62,31 +62,31 @@ public sealed class AutomaticOrganizationService : IAsyncDisposable
         lock (sync)
         {
             ObjectDisposedException.ThrowIf(disposed, this);
-            if (active is { Finished: false }) throw new InvalidOperationException("Önce mevcut izlemeyi durdurun.");
+            if (active is { Finished: false }) throw new InvalidOperationException("Stop the current monitoring session first.");
             var session = new Session(normalized);
-            var stopRegistration = coordinator.RegisterAutomaticStop(() => RequestStop("Manuel taşıma veya Undo için otomatik izleme durduruldu."));
+            var stopRegistration = coordinator.RegisterAutomaticStop(() => RequestStop("Auto Organize stopped for a manual move or Undo."));
             active = session; folder = normalized; state = AutomaticState.Starting;
             pending = moved = skipped = 0; events.Clear();
-            message = "Başlangıç envanteri hazırlanıyor; henüz hiçbir dosya taşınamaz.";
+            message = "Preparing the initial inventory. No files can move yet.";
             session.Worker = Task.Run(() => RunAsync(session, stopRegistration));
             return session.Initialized.Task;
         }
     }
 
-    public void RequestStop(string reason = "İzleme durduruldu. Yeniden Başlat gerekir.")
+    public void RequestStop(string reason = "Monitoring stopped. Select Start to begin a new session.")
     {
         lock (sync)
         {
             if (active is null || active.Finished || active.Cancellation.IsCancellationRequested) return;
             active.StopMessage = reason;
             state = AutomaticState.Stopping;
-            message = reason + " Devam eden doğrulamanın/işlemin sonucu bekleniyor.";
+            message = reason + " Waiting for the current verification or operation to finish.";
             active.Cancellation.Cancel();
         }
         Publish();
     }
 
-    public async Task StopAsync(string reason = "İzleme durduruldu. Yeniden Başlat gerekir.")
+    public async Task StopAsync(string reason = "Monitoring stopped. Select Start to begin a new session.")
     {
         RequestStop(reason);
         Task worker;
@@ -112,17 +112,17 @@ public sealed class AutomaticOrganizationService : IAsyncDisposable
                 token.ThrowIfCancellationRequested();
                 using (var lease = history.Open()) new FileHistoryRecoveryService().Inspect(lease);
                 approvedRules = rules.Load().Select(RuleValues.Normalize).ToList();
-                if (!approvedRules.Any(r => r.IsActive)) throw new InvalidOperationException("Aktif kural yok; izleme başlatılmadı.");
+                if (!approvedRules.Any(r => r.IsActive)) throw new InvalidOperationException("No active rules. Monitoring was not started.");
                 fingerprint = Fingerprint(approvedRules);
                 root = watcher.ReadIdentity();
                 watcher.Start(); // Önce olaylar, sonra tam başlangıç envanteri.
                 var initial = watcher.ReadFiles(options.MaximumFiles, token);
                 baseline = initial.Select(o => o.IdentityKey).ToHashSet(StringComparer.Ordinal);
                 baselinePaths = initial.Select(o => o.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
-                if (watcher.ReadIdentity() != root) throw new IOException("Başlangıçta kaynak klasörün fiziksel kimliği değişti.");
+                if (watcher.ReadIdentity() != root) throw new IOException("The source folder's physical identity changed during startup.");
                 var initialSignals = watcher.TakeSignals();
                 if (initialSignals.Overflow || initialSignals.FatalError is not null)
-                    throw new IOException("Başlangıç olayları güvenilir değil; otomatik düzenleme başlamadı.", initialSignals.FatalError);
+                    throw new IOException("Initial folder events are unreliable. Auto Organize was not started.", initialSignals.FatalError);
                 // Başlangıç sınırında gelen/değişenler de eski envantere katılır; toplu taşıma yapılmaz.
                 if (initialSignals.Changed)
                 {
@@ -131,11 +131,11 @@ public sealed class AutomaticOrganizationService : IAsyncDisposable
                     baselinePaths.UnionWith(boundary.Select(o => o.Path));
                 }
                 if (watcher.HasPendingError || watcher.ReadIdentity() != root)
-                    throw new IOException("Başlangıç envanteri tamamlanmadan izleme güvenilirliğini kaybetti.");
+                    throw new IOException("Monitoring became unreliable before the initial inventory was complete.");
                 token.ThrowIfCancellationRequested();
             }
-            lock (sync) { state = AutomaticState.Watching; message = $"İzleme açık. Başlangıçtaki {baseline.Count:N0} dosya işlenmeyecek."; }
-            AddEvent("", "Başlatıldı", message);
+            lock (sync) { state = AutomaticState.Watching; message = $"Monitoring is active. The {baseline.Count:N0} existing files will not be processed."; }
+            AddEvent("", "Started", message);
             session.Initialized.TrySetResult(true);
 
             var readiness = new FileReadinessService(options, clock);
@@ -160,17 +160,17 @@ public sealed class AutomaticOrganizationService : IAsyncDisposable
                 if (!Current())
                 {
                     token.ThrowIfCancellationRequested();
-                    throw new InvalidOperationException("Kaynak klasör veya kurallar değişti. Yeniden başlatmak için Başlat kullanın.");
+                    throw new InvalidOperationException("The source folder or rules have changed. Select Start to begin again.");
                 }
                 var signals = watcher.TakeSignals();
                 var now = clock.GetTimestamp();
-                if (signals.FatalError is not null) throw new IOException("Klasör izleyici güvenilir biçimde çalışamıyor.", signals.FatalError);
+                if (signals.FatalError is not null) throw new IOException("The folder watcher is not operating reliably.", signals.FatalError);
                 if (signals.Overflow)
                 {
                     if (lastOverflow is long previous && clock.GetElapsedTime(previous, now) < TimeSpan.FromMinutes(5))
-                        throw new IOException("Tekrarlanan izleyici tampon taşması; otomatik düzenleme durduruldu.");
+                        throw new IOException("Repeated watcher buffer overflows. Auto Organize stopped.");
                     lastOverflow = now;
-                    AddEvent("", "Yeniden tarama", "İzleyici tamponu taştı. Taşımadan önce tam doğrudan klasör envanteri yenileniyor.");
+                    AddEvent("", "Rescanning", "The watcher buffer overflowed. Refreshing the top-level folder inventory before any moves.");
                 }
                 // Her çevrim güncel metadata okunur; 30 saniyelik tarama olay gelmese de zorunludur.
                 // Olaylar aynı tarama talebinde birleştirilir; callback içinde dosya işi yapılmaz.
@@ -188,12 +188,12 @@ public sealed class AutomaticOrganizationService : IAsyncDisposable
                     if (!Current())
                     {
                         token.ThrowIfCancellationRequested();
-                        throw new InvalidOperationException("Tarama sırasında oturum kapsamı değişti.");
+                        throw new InvalidOperationException("The session scope changed during scanning.");
                     }
                     var present = observed.Select(o => o.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
                     foreach (var gone in candidates.Keys.Where(key => !present.Contains(key)).ToArray())
                     {
-                        AddEvent(Path.GetFileName(candidates[gone].Observation.Path), "Atlandı", "Dosya artık bu kaynak yolunda değil veya adı değişti; bu aday işlenmedi.");
+                        AddEvent(Path.GetFileName(candidates[gone].Observation.Path), UiText.Skipped, "The file is no longer at this source path or has been renamed. It was not processed.");
                         candidates.Remove(gone); lock (sync) skipped++;
                     }
                     foreach (var observation in observed)
@@ -214,7 +214,7 @@ public sealed class AutomaticOrganizationService : IAsyncDisposable
                         if (ready.Status == ReadinessStatus.Waiting)
                         {
                             if (candidate.LastMessage != ready.Detail)
-                            { candidate.LastMessage = ready.Detail; AddEvent(Path.GetFileName(observation.Path), "Bekliyor", ready.Detail); }
+                            { candidate.LastMessage = ready.Detail; AddEvent(Path.GetFileName(observation.Path), UiText.Waiting, ready.Detail); }
                             continue;
                         }
                         if (ready.Status is ReadinessStatus.Rejected or ReadinessStatus.TimedOut)
@@ -222,7 +222,7 @@ public sealed class AutomaticOrganizationService : IAsyncDisposable
                             terminal[observation.Key] = observation.Signature;
                             if (ready.Status == ReadinessStatus.TimedOut) timedOut.Add(observation.Path);
                             candidates.Remove(observation.Path); lock (sync) skipped++;
-                            AddEvent(Path.GetFileName(observation.Path), "Atlandı", ready.Detail);
+                            AddEvent(Path.GetFileName(observation.Path), UiText.Skipped, ready.Detail);
                             continue;
                         }
                         token.ThrowIfCancellationRequested();
@@ -236,13 +236,13 @@ public sealed class AutomaticOrganizationService : IAsyncDisposable
                         {
                             terminal[observation.Key] = observation.Signature;
                             candidates.Remove(observation.Path); lock (sync) skipped++;
-                            AddEvent(file.Name, "Atlandı", plan.StatusText + ". " + plan.Detail);
+                            AddEvent(file.Name, UiText.Skipped, plan.StatusText + ". " + plan.Detail);
                             continue;
                         }
                         if (plan.SourceSnapshot != ready.Snapshot)
                         {
                             readiness.RestartChecks(candidate, observation);
-                            AddEvent(file.Name, "Bekliyor", "Dosya hazırlık ve planlama arasında değişti; tekrar doğrulanacak.");
+                            AddEvent(file.Name, UiText.Waiting, "The file changed between readiness checks and planning. It will be checked again.");
                             continue;
                         }
                         var authorization = new AutomaticMoveAuthorization(session.Id, session.Folder, plan,
@@ -255,7 +255,7 @@ public sealed class AutomaticOrganizationService : IAsyncDisposable
                         if (result.MovedCount == 0 && result.WasCancelled && !token.IsCancellationRequested && watcher.HasPendingError)
                         {
                             readiness.RestartChecks(candidate, observation);
-                            AddEvent(file.Name, "Bekliyor", "İzleyici hatası nedeniyle taşıma reddedildi; yeniden tarama bekleniyor.");
+                            AddEvent(file.Name, UiText.Waiting, "Move rejected after a watcher error. Waiting for a rescan.");
                             break;
                         }
                         candidates.Remove(observation.Path);
@@ -268,18 +268,18 @@ public sealed class AutomaticOrganizationService : IAsyncDisposable
                         else { lock (sync) skipped++; }
                         foreach (var outcome in result.Items) AddEvent(file.Name, outcome.StatusText, outcome.Detail);
                         if (result.StopReason != FileMoveStopReason.None)
-                            throw new IOException("Geçmiş veya tamamlanma doğrulaması güvenilir değil; otomatik düzenleme durduruldu: " + result.StopReason);
+                            throw new IOException("History or completion verification is unreliable. Auto Organize stopped: " + result.StopReason);
                         token.ThrowIfCancellationRequested();
                         if (!Current())
                         {
                             token.ThrowIfCancellationRequested();
-                            throw new InvalidOperationException("Taşıma sırasında kurallar/kaynak değişti; kalan işler durduruldu.");
+                            throw new InvalidOperationException("The rules or source changed during the move. Remaining operations stopped.");
                         }
                         // Bir çevrimde tek gerçek taşıma: stop ve izleyici hataları tekrar kontrol edilir.
                         break;
                     }
                     if (baseline.Count + terminal.Count + succeeded.Count > options.MaximumFiles * 3)
-                        throw new IOException("Oturum envanteri sınırı doldu. Kontrolsüz bellek büyümesi yerine izleme durduruldu.");
+                        throw new IOException("The session inventory limit was reached. Monitoring stopped to prevent excessive memory use.");
                     if (rescanDue) { lastScan = now; firstScan = false; }
                 }
                 lock (sync) pending = candidates.Count;
@@ -291,8 +291,8 @@ public sealed class AutomaticOrganizationService : IAsyncDisposable
         catch (Exception ex) when (FileMoveService.IsHistoryError(ex) || ex is InvalidOperationException)
         {
             fault = true;
-            AddEvent("", "Durduruldu", ex.Message);
-            lock (sync) message = ex.Message + " Dosyalara otomatik işlem yapılmayacak; yeniden Başlat gerekir.";
+            AddEvent("", UiText.Stopped, ex.Message);
+            lock (sync) message = ex.Message + " No automatic file operations will run. Select Start to begin a new session.";
         }
         finally
         {
@@ -337,6 +337,6 @@ public sealed class AutomaticOrganizationService : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         lock (sync) disposed = true;
-        await StopAsync("Uygulama kapatılıyor; izleme durduruldu.").ConfigureAwait(false);
+        await StopAsync("Sift is closing. Monitoring stopped.").ConfigureAwait(false);
     }
 }

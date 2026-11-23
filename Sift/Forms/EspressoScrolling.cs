@@ -89,8 +89,8 @@ internal sealed class EspressoScrollBar : Control
 internal sealed class EspressoGridHost : UserControl
 {
     private readonly DataGridView grid;
-    private readonly EspressoScrollBar vertical = new() { Dock = DockStyle.Right, AccessibleName = "Tabloyu dikey kaydır" };
-    private readonly EspressoScrollBar horizontal = new() { Horizontal = true, Dock = DockStyle.Bottom, AccessibleName = "Tabloyu yatay kaydır" };
+    private readonly EspressoScrollBar vertical = new() { Dock = DockStyle.Right, AccessibleName = "Scroll table vertically" };
+    private readonly EspressoScrollBar horizontal = new() { Horizontal = true, Dock = DockStyle.Bottom, AccessibleName = "Scroll table horizontally" };
     private bool updating;
 
     internal EspressoGridHost(DataGridView grid)
@@ -149,7 +149,7 @@ internal sealed class EspressoGridHost : UserControl
 internal sealed class EspressoScrollViewport : UserControl
 {
     private readonly Panel clip = new() { Dock = DockStyle.Fill };
-    private readonly EspressoScrollBar bar = new() { Dock = DockStyle.Right, AccessibleName = "Kural alanlarını kaydır" };
+    private readonly EspressoScrollBar bar = new() { Dock = DockStyle.Right, AccessibleName = "Scroll rule fields" };
     private Control? content;
     private bool arranging;
     internal EspressoScrollViewport()
@@ -219,7 +219,7 @@ internal sealed class EspressoDetailsBox : UserControl
     {
         viewport.SetContent(edit); Controls.Add(viewport);
         edit.TextChanged += (_, _) => viewport.PerformLayout();
-        edit.AccessibleName = "İşlem ayrıntıları";
+        edit.AccessibleName = "Operation details";
     }
     protected override void OnTextChanged(EventArgs e) { base.OnTextChanged(e); if (edit is not null) edit.Text = Text; }
     internal void ScrollToStart() { edit.SelectionStart = edit.SelectionLength = 0; viewport.ScrollToStart(); }

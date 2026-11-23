@@ -33,7 +33,7 @@ partial class MainForm
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        layout.Controls.Add(EspressoLayout.Header("Dosyalar", "Dosyalarını tek yerden yönet."), 0, 0);
+        layout.Controls.Add(EspressoLayout.Header(UiText.Files, "Manage your files in one place."), 0, 0);
 
         var folderCard = new EspressoCard { Dock = DockStyle.Top, AutoSize = true };
         var folderLayout = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 1, RowCount = 3 };
@@ -41,7 +41,7 @@ partial class MainForm
         folderLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         folderLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         folderLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 42));
-        folderLayout.Controls.Add(new Label { Text = "Seçili klasör", AutoSize = true, ForeColor = EspressoTheme.Muted, Margin = new Padding(0, 0, 0, 12) }, 0, 0);
+        folderLayout.Controls.Add(new Label { Text = "Selected Folder", AutoSize = true, ForeColor = EspressoTheme.Muted, Margin = new Padding(0, 0, 0, 12) }, 0, 0);
         var pathRow = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 2, Margin = new Padding(0, 0, 0, 12) };
         pathRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 28));
         pathRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -51,12 +51,12 @@ partial class MainForm
         folderPathTextBox = new TextBox
         {
             Dock = DockStyle.Top, ReadOnly = true,
-            PlaceholderText = "Henüz klasör seçilmedi", AccessibleName = "Seçilen klasör",
+            PlaceholderText = UiText.NoFolder, AccessibleName = "Selected Folder",
             Margin = Padding.Empty
         };
         pathRow.Controls.Add(folderGlyph, 0, 0);
         var pathHost = new Panel { Dock = DockStyle.Top, Height = folderPathTextBox.PreferredHeight, Margin = Padding.Empty };
-        var pathPlaceholder = new Label { Text = "Henüz klasör seçilmedi", Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, Margin = Padding.Empty };
+        var pathPlaceholder = new Label { Text = UiText.NoFolder, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, Margin = Padding.Empty };
         pathHost.Controls.Add(folderPathTextBox);
         pathHost.Controls.Add(pathPlaceholder);
         pathPlaceholder.BringToFront();
@@ -65,7 +65,7 @@ partial class MainForm
         folderLayout.Controls.Add(pathRow, 0, 1);
         selectFolderButton = new EspressoButton
         {
-            Text = "Klasör seç", Dock = DockStyle.Fill, Margin = Padding.Empty
+            Text = UiText.ChooseFolder, Dock = DockStyle.Fill, Margin = Padding.Empty
         };
         selectFolderButton.Click += SelectFolderButton_Click;
         folderLayout.Controls.Add(selectFolderButton, 0, 2);
@@ -79,10 +79,10 @@ partial class MainForm
         listLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         listLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         listLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        listLayout.Controls.Add(new Label { Text = "Dosya listesi", AutoSize = true, Margin = new Padding(0, 0, 0, 12) }, 0, 0);
+        listLayout.Controls.Add(new Label { Text = "File List", AutoSize = true, Margin = new Padding(0, 0, 0, 12) }, 0, 0);
         var optionsPanel = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Margin = new Padding(0, 0, 0, 10) };
-        showHiddenCheckBox = new EspressoCheckBox { Text = "Gizli ve sistem dosyalarını göster", AutoSize = true };
-        includeSubfoldersCheckBox = new EspressoCheckBox { Text = "Alt klasörleri tara", AutoSize = true };
+        showHiddenCheckBox = new EspressoCheckBox { Text = "Show hidden and system files", AutoSize = true };
+        includeSubfoldersCheckBox = new EspressoCheckBox { Text = "Include subfolders", AutoSize = true };
         showHiddenCheckBox.CheckedChanged += ScanOptions_Changed;
         includeSubfoldersCheckBox.CheckedChanged += ScanOptions_Changed;
         optionsPanel.Controls.AddRange([showHiddenCheckBox, includeSubfoldersCheckBox]);
@@ -99,30 +99,30 @@ partial class MainForm
             EnableHeadersVisualStyles = false, ColumnHeadersHeight = 38,
             ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing,
             AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill,
-            AccessibleName = "Seçilen klasördeki dosyalar"
+            AccessibleName = "Files in the selected folder"
         };
         filesGrid.ColumnHeadersDefaultCellStyle.WrapMode = DataGridViewTriState.False;
         filesGrid.RowTemplate.Height = 32;
         filesGrid.DataBindingComplete += (_, _) => { filesGrid.ClearSelection(); filesGrid.CurrentCell = null; };
         filesGrid.Columns.Add(new DataGridViewTextBoxColumn
         {
-            DataPropertyName = nameof(FileItem.Location), HeaderText = "Konum", FillWeight = 35, MinimumWidth = 120
+            DataPropertyName = nameof(FileItem.Location), HeaderText = "Location", FillWeight = 35, MinimumWidth = 120
         });
         filesGrid.Columns.Add(new DataGridViewTextBoxColumn
         {
-            DataPropertyName = nameof(FileItem.Name), HeaderText = "Dosya adı", FillWeight = 45, MinimumWidth = 130
+            DataPropertyName = nameof(FileItem.Name), HeaderText = UiText.FileName, FillWeight = 45, MinimumWidth = 130
         });
         filesGrid.Columns.Add(new DataGridViewTextBoxColumn
         {
-            DataPropertyName = nameof(FileItem.Extension), HeaderText = "Uzantı", FillWeight = 12, MinimumWidth = 90
+            DataPropertyName = nameof(FileItem.Extension), HeaderText = UiText.Extension, FillWeight = 12, MinimumWidth = 90
         });
         filesGrid.Columns.Add(new DataGridViewTextBoxColumn
         {
-            DataPropertyName = nameof(FileItem.DisplaySize), HeaderText = "Boyut", FillWeight = 16, MinimumWidth = 90
+            DataPropertyName = nameof(FileItem.DisplaySize), HeaderText = UiText.Size, FillWeight = 16, MinimumWidth = 90
         });
         filesGrid.Columns.Add(new DataGridViewTextBoxColumn
         {
-            DataPropertyName = nameof(FileItem.LastModified), HeaderText = "Son değiştirilme tarihi",
+            DataPropertyName = nameof(FileItem.LastModified), HeaderText = UiText.LastModified,
             FillWeight = 27, MinimumWidth = 200, DefaultCellStyle = new DataGridViewCellStyle { Format = "dd.MM.yyyy HH:mm" }
         });
         filesGrid.ColumnHeaderMouseClick += FilesGrid_ColumnHeaderMouseClick;
@@ -131,7 +131,7 @@ partial class MainForm
         var gridHost = new Panel { Dock = DockStyle.Fill, Margin = Padding.Empty };
         var emptyState = new Label
         {
-            Text = "Gösterilecek dosya yok. Bir klasör seçin veya tarama seçeneklerini kontrol edin.",
+            Text = "No files to display. Choose a folder or check your scan options.",
             Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter, ForeColor = EspressoTheme.Muted,
             Padding = new Padding(16)
         };
@@ -144,7 +144,7 @@ partial class MainForm
 
         statusLabel = new Label
         {
-            Text = "Hazır • Bir klasör seçin. Dosyalarınızda değişiklik yapılmaz.",
+            Text = "Ready • Choose a folder. Scanning does not change your files.",
             Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft,
             ForeColor = EspressoTheme.Muted
         };
@@ -154,21 +154,22 @@ partial class MainForm
         listCard.Controls.Add(listLayout);
         layout.Controls.Add(listCard, 0, 2);
         var tabs = new EspressoTabControl { Dock = DockStyle.Fill };
+        navigationTabs = tabs;
         tabs.Selecting += (_, e) =>
         {
             // TabPage.Enabled sekme seçimini engellemez (fare, klavye ve programatik seçim).
             if ((previewControl is not null && previewControl.IsMoving)
                 || (automaticControl is not null && automaticControl.IsMovingFile)) e.Cancel = true;
         };
-        var filesTab = new TabPage("Dosyalar");
+        var filesTab = new TabPage(UiText.Files);
         filesTab.Controls.Add(layout);
-        var rulesTab = new TabPage("Kurallar");
+        var rulesTab = new TabPage(UiText.Rules);
         var rulesControl = new RulesControl(ruleRepository) { Dock = DockStyle.Fill };
         rulesTab.Controls.Add(rulesControl);
-        var previewTab = new TabPage("Önizleme");
-        automaticControl = new AutoOrganizeControl(ruleRepository, historyRepository);
-        previewControl = new PreviewControl(ruleRepository, new Sift.Services.FileMoveService(history: historyRepository),
-            beforeManualOperation: () => automaticControl.StopAsync("Manuel taşıma veya Undo için otomatik izleme durduruldu.")) { Dock = DockStyle.Fill };
+        var previewTab = new TabPage(UiText.Preview);
+        automaticControl = new AutoOrganizeControl(automatic);
+        previewControl = new PreviewControl(ruleRepository, new Sift.Services.FileMoveService(history: historyRepository, coordinator: coordinator),
+            beforeManualOperation: () => automaticControl.StopAsync("Auto Organize stopped for a manual move or Undo.")) { Dock = DockStyle.Fill };
         previewTab.Controls.Add(previewControl);
         previewControl.MovementStateChanged += (_, _) =>
         {
@@ -180,7 +181,7 @@ partial class MainForm
         rulesControl.RulesChanged += (_, _) =>
         {
             automaticControl.StopForRuleChange();
-            previewControl.InvalidatePreview("Kurallar veya kural öncelikleri değişti/yeniden yüklendi.");
+            previewControl.InvalidatePreview("Rules or their priorities have changed or been reloaded.");
         };
         automaticControl.StateChanged += (_, _) =>
         {
@@ -190,16 +191,22 @@ partial class MainForm
         };
         automaticControl.FilesMoved += async (_, _) =>
         {
-            previewControl.InvalidatePreview("Otomatik taşıma yapıldı; dosya konumları değişti.");
+            previewControl.InvalidatePreview("Files were moved automatically; file locations have changed.");
             await RefreshFilesAsync();
         };
         folderPathTextBox.TextChanged += (_, _) => UpdatePreviewSource();
         tabs.TabPages.Add(filesTab);
         tabs.TabPages.Add(rulesTab);
         tabs.TabPages.Add(previewTab);
-        var automaticTab = new TabPage("Otomatik Düzenleme");
+        var automaticTab = new TabPage(UiText.AutoOrganize);
         automaticTab.Controls.Add(automaticControl);
         tabs.TabPages.Add(automaticTab);
+        if (settingsService is not null)
+        {
+            var settingsTab = new TabPage(UiText.Settings);
+            settingsTab.Controls.Add(new SettingsControl(settingsService, () => ExitRequested?.Invoke(this, EventArgs.Empty)));
+            tabs.TabPages.Add(settingsTab);
+        }
         Controls.Add(tabs.CreateHost(sidebar: true));
         EspressoTheme.Apply(this);
         EspressoTheme.StyleButton(selectFolderButton, primary: true);

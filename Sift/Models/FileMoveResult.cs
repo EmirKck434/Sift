@@ -13,9 +13,9 @@ public sealed record FileMoveItem(PreviewItem Plan, FileMoveStatus Status, strin
     public string TargetFolder => Plan.TargetFolder;
     public string StatusText => Status switch
     {
-        FileMoveStatus.Moved => "Taşındı",
-        FileMoveStatus.Failed => "Başarısız",
-        _ => "Atlandı"
+        FileMoveStatus.Moved => UiText.Moved,
+        FileMoveStatus.Failed => UiText.Failed,
+        _ => UiText.Skipped
     };
 }
 

@@ -32,7 +32,7 @@ public sealed class FileMoveStore : IFileMoveStore
             this.source = source;
             this.destination = destination;
             this.expected = expected;
-            if (expected.Identity is null) throw new NotSupportedException("Önizlemede fiziksel dosya kimliği yok.");
+            if (expected.Identity is null) throw new NotSupportedException("The preview does not contain a physical file identity.");
             token.ThrowIfCancellationRequested();
             sourceParents = WindowsFileSafety.LockDirectories(Path.GetDirectoryName(source)!, allowMissing: false);
             try
@@ -45,25 +45,25 @@ public sealed class FileMoveStore : IFileMoveStore
                     try
                     {
                         if (WindowsFileSafety.Identity(sourceHandle, source) != expected.Identity)
-                            throw new FileNotFoundException("Kaynağın açık fiziksel kimliği önizleme ile uyuşmuyor.");
+                            throw new FileNotFoundException("The open source file's physical identity does not match the preview.");
                         var actual = FileSnapshotService.Capture(sourceHandle, source, token, sourceParents.Last.PhysicalPath);
-                        if (actual != expected) throw new FileNotFoundException("Kaynak dosyanın kimliği veya içeriği önizlemeden sonra değişmiş.");
+                        if (actual != expected) throw new FileNotFoundException("The source file's identity or contents have changed since the preview.");
                         if ((actual.Attributes & (FileAttributes.System | FileAttributes.ReadOnly)) != 0)
-                            throw new NotSupportedException("Sistem/salt okunur kaynak taşınamaz.");
+                            throw new NotSupportedException("System or read-only source files cannot be moved.");
                         if (!WindowsFileSafety.SameParent(actual.Identity!.PhysicalPath, sourceParents.Last.PhysicalPath)
                             || !WindowsFileSafety.IsWithin(actual.Identity.PhysicalPath, selected.Last.PhysicalPath))
-                            throw new NotSupportedException("Kaynak fiziksel olarak seçilen klasör içinde doğrulanamadı.");
+                            throw new NotSupportedException("The source could not be physically verified within the selected folder.");
                         if (selected.Last.PhysicalPath.Equals(WindowsFileSafety.Volume(actual.Identity.PhysicalPath), StringComparison.Ordinal)
                             || (targetParents.Missing.Count == 0 && targetParents.Last.PhysicalPath.Equals(
                                 WindowsFileSafety.Volume(targetParents.Last.PhysicalPath), StringComparison.Ordinal)))
-                            throw new NotSupportedException("Fiziksel hacim kökü kaynak/hedef klasör olarak kullanılamaz.");
+                            throw new NotSupportedException("A physical volume root cannot be used as a source or destination folder.");
                         string target = ProjectedTarget();
                         if (!WindowsFileSafety.Volume(actual.Identity.PhysicalPath).Equals(WindowsFileSafety.Volume(target), StringComparison.Ordinal))
-                            throw new NotSupportedException("Farklı fiziksel hacimler arasında taşıma desteklenmiyor.");
+                            throw new NotSupportedException("Moves between different physical volumes are not supported.");
                         RejectProtectedPhysical(actual.Identity.PhysicalPath);
                         RejectProtectedPhysical(target);
                         if (GetAttributesIfPresent(destination) is not null)
-                            throw new FileNotFoundException("Hedef zaten var; üzerine yazılmadı.");
+                            throw new FileNotFoundException("The destination already exists. Nothing was overwritten.");
                     }
                     catch { sourceHandle.Dispose(); throw; }
                 }
@@ -82,14 +82,14 @@ public sealed class FileMoveStore : IFileMoveStore
         public void RequireDestinationPhysicalPath(string expectedPath)
         {
             if (!ProjectedTarget().Equals(expectedPath, StringComparison.Ordinal))
-                throw new IOException("Geri alma hedefinin fiziksel yolu ilk taşıma kaydıyla uyuşmuyor.");
+                throw new IOException("The Undo destination's physical path does not match the original move record.");
         }
 
         private static void RejectProtectedPhysical(string physical)
         {
             if (physical.Split('\\').Any(part => part.Equals("$Recycle.Bin", StringComparison.OrdinalIgnoreCase)
                 || part.Equals("System Volume Information", StringComparison.OrdinalIgnoreCase)))
-                throw new NotSupportedException("Korumalı sistem klasörünün fiziksel yolu reddedildi.");
+                throw new NotSupportedException("The physical path points to a protected system folder.");
             // Korunan köklerin kendisi de handle üzerinden çözülür. Çözülemiyorsa taşıma reddedilir.
             string[] folders =
             [
@@ -107,7 +107,7 @@ public sealed class FileMoveStore : IFileMoveStore
                 foreach (string missing in chain.Missing) protectedPath += "\\" + Path.GetFileName(missing);
                 if (physical.Equals(protectedPath, StringComparison.OrdinalIgnoreCase)
                     || physical.StartsWith(protectedPath + "\\", StringComparison.OrdinalIgnoreCase))
-                    throw new NotSupportedException("Korumalı Windows/program/Sift klasörünün fiziksel yolu reddedildi.");
+                    throw new NotSupportedException("The physical path points to a protected Windows, program or Sift folder.");
             }
         }
 
@@ -124,7 +124,7 @@ public sealed class FileMoveStore : IFileMoveStore
                 if (!WindowsFileSafety.SameParent(child.PhysicalPath, targetParents.Last.PhysicalPath))
                 {
                     child.Dispose();
-                    throw new IOException("Oluşturulan klasörün fiziksel üst yolu uyuşmuyor.");
+                    throw new IOException("The created folder's physical parent path does not match.");
                 }
                 targetParents.Add(child);
             }
@@ -133,15 +133,15 @@ public sealed class FileMoveStore : IFileMoveStore
 
         public void Commit(CancellationToken token, Action? beforeRename = null)
         {
-            if (committed || targetParents.Missing.Count != 0) throw new InvalidOperationException("Taşıma oturumu hazır değil veya zaten kullanıldı.");
+            if (committed || targetParents.Missing.Count != 0) throw new InvalidOperationException("The move session is not ready or has already been used.");
             if (FileSnapshotService.Capture(sourceHandle, source, token, sourceParents.Last.PhysicalPath) != expected)
-                throw new FileNotFoundException("Açık kaynak dosya önizleme ile uyuşmuyor.");
+                throw new FileNotFoundException("The open source file does not match the preview.");
             sourceParents.Validate();
             targetParents.Validate();
             string target = targetParents.Last.PhysicalPath + "\\" + Path.GetFileName(destination);
             if (!WindowsFileSafety.SameParent(expected.Identity!.PhysicalPath, sourceParents.Last.PhysicalPath)
                 || !WindowsFileSafety.Volume(expected.Identity.PhysicalPath).Equals(WindowsFileSafety.Volume(target), StringComparison.Ordinal))
-                throw new NotSupportedException("Fiziksel kaynak/hedef doğrulanamadı.");
+                throw new NotSupportedException("The physical source or destination could not be verified.");
             // Kaynak yeniden açılmaz. Hedef yolunu açık dizin handle'ından WindowsFileSafety türetir.
             beforeRename?.Invoke();
             token.ThrowIfCancellationRequested();
@@ -157,7 +157,7 @@ public sealed class FileMoveStore : IFileMoveStore
         }
         public FileSnapshot CaptureCommittedSnapshot()
         {
-            if (!committed) throw new InvalidOperationException("Taşıma henüz tamamlanmadı.");
+            if (!committed) throw new InvalidOperationException("The move has not completed yet.");
             return FileSnapshotService.Capture(sourceHandle, destination, CancellationToken.None, targetParents.Last.PhysicalPath);
         }
         private static FileAttributes? GetAttributesIfPresent(string path) => PreviewPathService.GetAttributesIfPresent(path);

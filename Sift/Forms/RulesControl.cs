@@ -33,7 +33,7 @@ public sealed class RulesControl : UserControl
         shell.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         shell.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         shell.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        shell.Controls.Add(EspressoLayout.Header("Kurallar", "Dosyaların için koşullar oluştur, önceliklerini düzenle."), 0, 0);
+        shell.Controls.Add(EspressoLayout.Header(UiText.Rules, "Create rules for your files and set their priority."), 0, 0);
         var card = new EspressoCard { Dock = DockStyle.Fill, Margin = Padding.Empty };
         var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4 };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -41,15 +41,15 @@ public sealed class RulesControl : UserControl
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        layout.Controls.Add(new Label { Text = "Kurallar • En üstteki aktif kural en yüksek önceliğe sahiptir", Dock = DockStyle.Fill, AutoSize = true, Margin = new Padding(0, 0, 0, 16) }, 0, 0);
+        layout.Controls.Add(new Label { Text = "Rules • The first active rule has the highest priority", Dock = DockStyle.Fill, AutoSize = true, Margin = new Padding(0, 0, 0, 16) }, 0, 0);
         var toolbar = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, Padding = new Padding(0, 0, 0, 10) };
-        addButton = new EspressoButton { Text = "Yeni kural", AutoSize = true };
-        editButton = new EspressoButton { Text = "Düzenle", AutoSize = true };
-        deleteButton = new EspressoButton { Text = "Sil", AutoSize = true };
-        toggleButton = new EspressoButton { Text = "Aktif / Pasif", AutoSize = true };
-        moveUpButton = new EspressoButton { Text = "Yukarı ▲", AutoSize = true };
-        moveDownButton = new EspressoButton { Text = "Aşağı ▼", AutoSize = true };
-        var reload = new EspressoButton { Text = "Yeniden yükle", AutoSize = true };
+        addButton = new EspressoButton { Text = UiText.NewRule, AutoSize = true };
+        editButton = new EspressoButton { Text = "Edit", AutoSize = true };
+        deleteButton = new EspressoButton { Text = "Delete", AutoSize = true };
+        toggleButton = new EspressoButton { Text = "Enable / Disable", AutoSize = true };
+        moveUpButton = new EspressoButton { Text = "Up ▲", AutoSize = true };
+        moveDownButton = new EspressoButton { Text = "Down ▼", AutoSize = true };
+        var reload = new EspressoButton { Text = UiText.Reload, AutoSize = true };
         toolbar.Controls.AddRange([addButton, editButton, deleteButton, toggleButton, moveUpButton, moveDownButton, reload]);
         layout.Controls.Add(toolbar, 0, 1);
         grid = new DataGridView
@@ -60,14 +60,14 @@ public sealed class RulesControl : UserControl
             AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill,
             BorderStyle = BorderStyle.None
         };
-        grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Öncelik", FillWeight = 12, Name = "Priority", ReadOnly = true });
+        grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Priority", FillWeight = 12, Name = "Priority", ReadOnly = true });
         grid.CellFormatting += (_, e) =>
         {
             if (e.ColumnIndex == 0 && e.RowIndex >= 0) e.Value = e.RowIndex + 1;
         };
-        grid.Columns.Add(new DataGridViewCheckBoxColumn { DataPropertyName = nameof(OrganizationRule.IsActive), HeaderText = "Aktif", FillWeight = 15 });
-        grid.Columns.Add(new DataGridViewTextBoxColumn { DataPropertyName = nameof(OrganizationRule.Name), HeaderText = "Kural adı", FillWeight = 35 });
-        grid.Columns.Add(new DataGridViewTextBoxColumn { DataPropertyName = nameof(OrganizationRule.TargetFolder), HeaderText = "Hedef klasör", FillWeight = 50 });
+        grid.Columns.Add(new DataGridViewCheckBoxColumn { DataPropertyName = nameof(OrganizationRule.IsActive), HeaderText = UiText.Active, FillWeight = 15 });
+        grid.Columns.Add(new DataGridViewTextBoxColumn { DataPropertyName = nameof(OrganizationRule.Name), HeaderText = UiText.RuleName, FillWeight = 35 });
+        grid.Columns.Add(new DataGridViewTextBoxColumn { DataPropertyName = nameof(OrganizationRule.TargetFolder), HeaderText = UiText.DestinationFolder, FillWeight = 50 });
         foreach (DataGridViewColumn column in grid.Columns) column.SortMode = DataGridViewColumnSortMode.NotSortable;
         grid.SelectionChanged += (_, _) => UpdateButtons();
         grid.DataBindingComplete += (_, _) => RestoreSelection();
@@ -115,7 +115,7 @@ public sealed class RulesControl : UserControl
         catch (Exception ex) when (IsStorageError(ex))
         {
             loaded = false;
-            status.Text = "Kurallar okunamadı. Dosyayı düzeltip Yeniden yükle'yi kullanın. Mevcut kayıt korunur.";
+            status.Text = "Unable to load rules. Correct the file and select Reload. Existing data is preserved.";
             ShowStorageError(ex);
         }
         UpdateButtons();
@@ -136,7 +136,7 @@ public sealed class RulesControl : UserControl
     private void DeleteRule()
     {
         if (!loaded || SelectedRule is not { } selected) return;
-        if (MessageBox.Show(this, $"'{selected.Name}' kuralı silinsin mi?", "Kuralı sil",
+        if (Sift.Forms.AppDialog.Show(this, $"Delete the rule '{selected.Name}'?", "Delete Rule",
             MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
         SaveRules(rules.Where(r => r.Id != selected.Id).ToList());
     }
@@ -181,7 +181,7 @@ public sealed class RulesControl : UserControl
         grid.DataSource = rules;
         // Bağlama hemen veya daha sonra tamamlanabilir; seçim her iki durumda kimlikle kurulur.
         RestoreSelection();
-        status.Text = $"{rules.Count} kural • JSON'a kaydedilir. Taşıma Önizleme sekmesinden onayla başlatılır.";
+        status.Text = $"{rules.Count} rules • Saved as JSON. Approve file moves in Preview.";
         UpdateButtons();
     }
 
@@ -209,8 +209,9 @@ public sealed class RulesControl : UserControl
     private void ShowStorageError(Exception ex)
     {
         string message = ex is JsonException
-            ? "Kural JSON dosyası bozuk veya geçersiz. Dosya değiştirilmedi. Dosyayı düzeltip yeniden yükleyin."
-            : "Kural dosyası okunamadı veya kaydedilemedi. Klasör izinlerini ve disk erişimini kontrol edin.";
-        MessageBox.Show(this, message, "Kural verisi hatası", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            ? "The rules JSON file is invalid or damaged. It has not been changed. Correct the file and reload."
+            : "Unable to read or save rules. Check folder permissions and disk access.";
+        if (!Visible) { status.Text = message; status.ForeColor = EspressoTheme.Error; return; }
+        Sift.Forms.AppDialog.Show(this, message, "Rule Data Error", MessageBoxButtons.OK, MessageBoxIcon.Warning);
     }
 }

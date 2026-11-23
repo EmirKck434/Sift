@@ -278,13 +278,13 @@ internal sealed class EspressoCalendar : UserControl
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 36));
         var header = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1 };
         header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 65)); header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 35));
-        months.Items.AddRange(CultureInfo.CurrentCulture.DateTimeFormat.MonthNames.Take(12).Cast<object>().ToArray());
+        months.Items.AddRange(UiText.Culture.DateTimeFormat.MonthNames.Take(12).Cast<object>().ToArray());
         year.Minimum = minimum.Year; year.Maximum = maximum.Year;
         header.Controls.Add(months, 0, 0); header.Controls.Add(year, 1, 0);
         months.SelectedIndexChanged += (_, _) => ChangeMonth(); year.ValueChanged += (_, _) => ChangeMonth();
         for (int col = 0; col < 7; col++) days.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f / 7));
         for (int row = 0; row < 7; row++) days.RowStyles.Add(new RowStyle(SizeType.Percent, 100f / 7));
-        var today = new EspressoButton { Text = "Bugün", Dock = DockStyle.Fill, Margin = Padding.Empty };
+        var today = new EspressoButton { Text = "Today", Dock = DockStyle.Fill, Margin = Padding.Empty };
         today.Click += (_, _) => choose(DateTime.Today < minimum ? minimum : DateTime.Today > maximum ? maximum : DateTime.Today);
         layout.Controls.Add(header, 0, 0); layout.Controls.Add(days, 0, 1); layout.Controls.Add(today, 0, 2);
         Controls.Add(layout); ResizeForFont(); Render(); EspressoTheme.Apply(this);
@@ -311,7 +311,7 @@ internal sealed class EspressoCalendar : UserControl
         updating = false;
         days.SuspendLayout();
         foreach (Control old in days.Controls.Cast<Control>().ToArray()) { days.Controls.Remove(old); old.Dispose(); }
-        var format = CultureInfo.CurrentCulture.DateTimeFormat;
+        var format = UiText.Culture.DateTimeFormat;
         int start = (int)format.FirstDayOfWeek;
         for (int i = 0; i < 7; i++) days.Controls.Add(new Label { Text = format.AbbreviatedDayNames[(start + i) % 7], Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter, ForeColor = EspressoTheme.Muted, BackColor = EspressoTheme.Surface }, i, 0);
         int offset = ((int)month.DayOfWeek - start + 7) % 7;
@@ -320,7 +320,7 @@ internal sealed class EspressoCalendar : UserControl
             int day = cell - offset + 1;
             if (day < 1 || day > DateTime.DaysInMonth(month.Year, month.Month)) continue;
             var date = new DateTime(month.Year, month.Month, day);
-            var button = new EspressoButton { Text = day.ToString(CultureInfo.CurrentCulture), Dock = DockStyle.Fill, Margin = new Padding(1), Padding = Padding.Empty, Enabled = date >= minimum && date <= maximum, Tag = date, AccessibleName = date.ToLongDateString() };
+            var button = new EspressoButton { Text = day.ToString(CultureInfo.CurrentCulture), Dock = DockStyle.Fill, Margin = new Padding(1), Padding = Padding.Empty, Enabled = date >= minimum && date <= maximum, Tag = date, AccessibleName = date.ToString("D", UiText.Culture) };
             EspressoTheme.StyleButton(button, date == selected); button.Padding = Padding.Empty;
             button.Click += (_, _) => choose(date);
             days.Controls.Add(button, cell % 7, cell / 7 + 1);

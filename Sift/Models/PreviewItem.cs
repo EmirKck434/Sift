@@ -16,10 +16,10 @@ public sealed record PreviewItem
     public string Detail { get; init; } = "";
     public string StatusText => Status switch
     {
-        PreviewStatus.Planned => "Taşınacak (yalnızca plan)",
-        PreviewStatus.NoMatch => "Eşleşen kural yok",
-        PreviewStatus.Conflict => "Çakışma",
-        _ => "Atlandı"
+        PreviewStatus.Planned => "To Move (Preview Only)",
+        PreviewStatus.NoMatch => UiText.NoMatch,
+        PreviewStatus.Conflict => UiText.Conflict,
+        _ => UiText.Skipped
     };
 }
 

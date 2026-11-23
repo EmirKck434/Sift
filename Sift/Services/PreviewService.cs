@@ -17,7 +17,7 @@ public sealed class PreviewService
     {
         cancellationToken.ThrowIfCancellationRequested();
         string sourceRoot = PreviewPathService.NormalizeFolder(sourceFolder);
-        if (!rules.Any(r => r.IsActive)) return new PreviewResult([], 0, "Aktif kural yok. Kurallar sekmesinde bir kural oluşturun veya aktif yapın.");
+        if (!rules.Any(r => r.IsActive)) return new PreviewResult([], 0, "No active rules. Create or enable a rule in Rules.");
         var scan = listingService.Scan(sourceRoot, options, cancellationToken);
         return Build(scan.Files, sourceRoot, rules, cancellationToken) with { UnreadableItems = scan.SkippedItems };
     }
@@ -49,38 +49,38 @@ public sealed class PreviewService
                 string source = Path.GetFullPath(file.FullPath);
                 if (!PreviewPathService.IsInside(source, sourceRoot))
                 {
-                    items.Add(item with { Status = PreviewStatus.Skipped, Detail = "Dosya seçilen kaynak klasörün dışında." });
+                    items.Add(item with { Status = PreviewStatus.Skipped, Detail = "The file is outside the selected source folder." });
                     continue;
                 }
                 if (!string.Equals(Path.GetFileName(source), file.Name, StringComparison.OrdinalIgnoreCase)
                     || file.Name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
-                    throw new ArgumentException("Dosya adı kaynak yolu ile uyuşmuyor.");
+                    throw new ArgumentException("The file name does not match the source path.");
                 // Tarama sırasında bir üst klasör bağlantıya dönüşmüş olabilir.
                 PreviewPathService.CheckFolderAncestors(Path.GetDirectoryName(source)!);
                 var attributes = File.GetAttributes(source);
                 if ((attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)
-                    throw new IOException("Kaynak artık normal bir dosya değil veya bağlantıya dönüşmüş.");
+                    throw new IOException("The source is no longer a regular file or has become a link.");
                 var current = new FileInfo(source);
                 if (current.Length != file.SizeInBytes || current.LastWriteTime != file.LastModified)
-                    throw new IOException("Dosya taramadan sonra değişti. Önizlemeyi yeniden oluşturun.");
+                    throw new IOException("The file changed after scanning. Generate a new preview.");
 
                 // Liste sırası önceliktir; hedef sorunu varsa daha düşük kurala geçilmez.
                 var rule = activeRules.FirstOrDefault(r => matchingService.MatchesConditions(file, r));
                 if (rule is not null) item = item with { RuleId = rule.Id, RuleName = rule.Name, TargetFolder = rule.TargetFolder };
                 if (targetFolders.Any(target => PreviewPathService.IsInside(source, target)))
                 {
-                    items.Add(item with { Status = PreviewStatus.Skipped, Detail = "Dosya, kaynak ağacındaki bir aktif kuralın hedef klasöründe. Yeniden düzenleme önlendi." });
+                    items.Add(item with { Status = PreviewStatus.Skipped, Detail = "The file is already inside an active rule's destination within the source tree. Repeated organization was prevented." });
                     continue;
                 }
                 if (rule is null) { items.Add(item); continue; }
                 if (string.IsNullOrWhiteSpace(rule.TargetFolder))
-                    throw new ArgumentException("Eşleşen kuralda hedef klasör belirtilmemiş.");
+                    throw new ArgumentException("The matching rule has no destination folder.");
                 string destinationFolder = PreviewPathService.NormalizeFolder(rule.TargetFolder);
                 string destination = Path.Combine(destinationFolder, file.Name);
                 item = item with { TargetFolder = destinationFolder, DestinationPath = destination };
                 if (string.Equals(source, destination, StringComparison.OrdinalIgnoreCase))
                 {
-                    items.Add(item with { Status = PreviewStatus.Skipped, Detail = "Kaynak ve hedef dosya yolu aynı." });
+                    items.Add(item with { Status = PreviewStatus.Skipped, Detail = "Source and destination paths are the same." });
                     continue;
                 }
                 PreviewPathService.CheckFolderAncestors(destinationFolder);
@@ -88,18 +88,18 @@ public sealed class PreviewService
                 FileSnapshot? snapshot = exists ? null : snapshots.Capture(source, cancellationToken);
                 if (snapshot is not null && (snapshot.Length != file.SizeInBytes
                     || snapshot.LastWriteTimeUtc != file.LastModified.ToUniversalTime()))
-                    throw new IOException("Dosya önizleme hesaplanırken değişti. Yeniden oluşturun.");
+                    throw new IOException("The file changed while generating the preview. Generate it again.");
                 items.Add(item with
                 {
                     SourceSnapshot = snapshot,
                     Status = exists ? PreviewStatus.Conflict : PreviewStatus.Planned,
-                    Detail = exists ? "Hedefte aynı isimli dosya veya klasör bulunuyor. Üzerine yazılmaz."
-                        : "Yalnızca planlandı. Dosya taşınmadı; hedef klasör oluşturulmadı."
+                    Detail = exists ? "A file or folder with this name already exists at the destination. It will not be overwritten."
+                        : "Preview only. The file has not moved and the destination folder has not been created."
                 });
             }
             catch (Exception ex) when (IsPathError(ex))
             {
-                items.Add(item with { Status = PreviewStatus.Skipped, Detail = "Yol veya dosya bilgisi kontrol edilemedi: " + ex.Message });
+                items.Add(item with { Status = PreviewStatus.Skipped, Detail = "Unable to check the path or file information: " + ex.Message });
             }
         }
 
@@ -110,7 +110,7 @@ public sealed class PreviewService
         {
             cancellationToken.ThrowIfCancellationRequested();
             if ((items[index].Status is PreviewStatus.Planned or PreviewStatus.Conflict) && collisions.Contains(items[index].DestinationPath))
-                items[index] = items[index] with { Status = PreviewStatus.Conflict, Detail = "Birden fazla kaynak dosya aynı hedef dosya yoluna denk geliyor. Hiçbiri taşınmaz." };
+                items[index] = items[index] with { Status = PreviewStatus.Conflict, Detail = "Multiple source files share the same destination path. None will be moved." };
         }
         return new PreviewResult(items, 0);
     }

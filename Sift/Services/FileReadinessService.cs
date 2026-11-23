@@ -50,15 +50,15 @@ public sealed class FileReadinessService
         token.ThrowIfCancellationRequested();
         var now = clock.GetTimestamp();
         if (clock.GetElapsedTime(candidate.FirstSeen, now) >= options.ReadyTimeout)
-            return new(ReadinessStatus.TimedOut, "Bekleme süresi doldu. Dosyaya dokunulmadı; gerekirse manuel önizleme kullanın.");
+            return new(ReadinessStatus.TimedOut, "Timed out waiting for the file. It was left unchanged. Use a manual preview if needed.");
         if (current.ObservationError is not null || current.Identity.FileId == 0)
         {
             RestartChecks(candidate, current);
-            return new(ReadinessStatus.Waiting, "Dosya metadata'sı/kimliği henüz okunamıyor. " + current.ObservationError);
+            return new(ReadinessStatus.Waiting, "File metadata or identity cannot be read yet. " + current.ObservationError);
         }
         if ((current.Attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint | FileAttributes.Hidden | FileAttributes.System | FileAttributes.ReadOnly)) != 0
             || current.Identity.LinkCount != 1)
-            return new(ReadinessStatus.Rejected, "Bağlantı, hard link, gizli/sistem/salt okunur veya normal olmayan dosya atlandı.");
+            return new(ReadinessStatus.Rejected, "Skipped a link, hard link, hidden, system, read-only or non-regular file.");
         if (candidate.Observation.Key != current.Key || candidate.Observation.Signature != current.Signature)
         {
             candidate.Observation = current;
@@ -68,29 +68,29 @@ public sealed class FileReadinessService
         }
         candidate.Observations++;
         if (TemporaryExtensions.Contains(Path.GetExtension(current.Path)))
-            return new(ReadinessStatus.Waiting, "Geçici indirme dosyası; son adına dönüşmesi bekleniyor.");
+            return new(ReadinessStatus.Waiting, "Temporary download file. Waiting for its final name.");
         if (candidate.Observations < 3 || clock.GetElapsedTime(candidate.StableSince, now) < options.QuietPeriod)
-            return new(ReadinessStatus.Waiting, "Dosyanın boyutu ve yazılma zamanı kararlı hâle gelmesi bekleniyor.");
+            return new(ReadinessStatus.Waiting, "Waiting for the file size and last write time to stabilize.");
         if (candidate.FirstSnapshot is not null && clock.GetElapsedTime(candidate.SnapshotAt, now) < options.SnapshotInterval)
-            return new(ReadinessStatus.Waiting, "İkinci içerik ve kimlik doğrulaması bekleniyor.");
+            return new(ReadinessStatus.Waiting, "Waiting for the second content and identity check.");
         try
         {
             var snapshot = capture(current.Path, token);
             if (snapshot.Identity != current.Identity || snapshot.Length != current.Length || snapshot.LastWriteTimeUtc != current.LastWriteUtc
                 || snapshot.CreationTimeUtc != current.CreatedUtc || snapshot.Attributes != current.Attributes)
-                throw new IOException("Dosya gözlemden sonra değişti.");
+                throw new IOException("The file changed after it was observed.");
             if (candidate.FirstSnapshot is not null && candidate.FirstSnapshot == snapshot)
-                return new(ReadinessStatus.Ready, "İki ayrı özel erişimli snapshot ve kararlılık doğrulandı.", snapshot);
+                return new(ReadinessStatus.Ready, "File stability and two separate exclusive-access snapshots were verified.", snapshot);
             candidate.FirstSnapshot = snapshot;
             candidate.SnapshotAt = now;
-            return new(ReadinessStatus.Waiting, "İlk içerik özeti alındı; ikinci doğrulama bekleniyor.");
+            return new(ReadinessStatus.Waiting, "Initial content hash captured. Waiting for a second verification.");
         }
         catch (Exception ex) when (FileMoveService.IsHistoryError(ex))
         {
             candidate.FirstSnapshot = null;
             candidate.StableSince = now;
             candidate.Observations = 0;
-            return new(ReadinessStatus.Waiting, "Dosya henüz özel erişimle okunamıyor veya değişiyor. " + ex.Message);
+            return new(ReadinessStatus.Waiting, "The file cannot be read exclusively yet or is still changing. " + ex.Message);
         }
     }
 }

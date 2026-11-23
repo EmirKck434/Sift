@@ -38,7 +38,7 @@ internal static class WindowsFileSafety
                 var info = Information(entry.Handle);
                 if ((info.Attributes & FileAttributes.ReparsePoint) != 0 || (info.Attributes & FileAttributes.Directory) == 0
                     || !FinalPath(entry.Handle, 1).TrimEnd('\\').Equals(entry.PhysicalPath, StringComparison.Ordinal))
-                    throw new IOException("Açık üst klasörün fiziksel yolu/özellikleri değişmiş.");
+                    throw new IOException("The open parent folder's physical path or attributes have changed.");
                 ValidateCanonicalName(entry.Handle, entry.Path);
             }
         }
@@ -47,13 +47,13 @@ internal static class WindowsFileSafety
 
     internal static void RequirePath(string path)
     {
-        if (!OperatingSystem.IsWindows()) throw new NotSupportedException("Fiziksel doğrulama yalnızca Windows üzerinde desteklenir.");
+        if (!OperatingSystem.IsWindows()) throw new NotSupportedException("Physical path verification is supported only on Windows.");
         string normalized = PreviewPathService.NormalizeFolder(path);
         if (normalized.StartsWith(@"\\", StringComparison.Ordinal) || normalized.Length > 240 || normalized.Contains('~'))
-            throw new NotSupportedException("Ağ/aygıt, 240 karakterden uzun veya ~ içeren belirsiz yollar desteklenmiyor.");
+            throw new NotSupportedException("Network or device paths, paths longer than 240 characters and ambiguous paths containing ~ are not supported.");
         var drive = new DriveInfo(System.IO.Path.GetPathRoot(normalized)!);
         if (!drive.IsReady || drive.DriveType != DriveType.Fixed || !drive.DriveFormat.Equals("NTFS", StringComparison.OrdinalIgnoreCase))
-            throw new NotSupportedException("Fiziksel kimlik doğrulaması yalnızca yerel sabit NTFS disklerde desteklenir.");
+            throw new NotSupportedException("Physical identity verification is supported only on local fixed NTFS drives.");
     }
 
     internal static SafeFileHandle OpenFile(string path, bool forMove)
@@ -86,8 +86,8 @@ internal static class WindowsFileSafety
             {
                 int error = Marshal.GetLastWin32Error();
                 handle.Dispose();
-                throw NativeError(error, $"CreateFileW: dosya/klasör güvenli paylaşım koşullarıyla açılamadı. Yol: {path}. "
-                    + $"İstenen erişim: 0x{access:X8}; paylaşım maskesi: 0x{sharing:X8}.");
+                throw NativeError(error, $"CreateFileW: unable to open the file or folder with safe sharing permissions. Path: {path}. "
+                    + $"Requested access: 0x{access:X8}; sharing mask: 0x{sharing:X8}.");
             }
             return handle;
         }
@@ -104,7 +104,7 @@ internal static class WindowsFileSafety
             var info = Information(handle);
             RequireNtfs(handle, info.VolumeSerial);
             if ((info.Attributes & FileAttributes.ReparsePoint) != 0 || (info.Attributes & FileAttributes.Directory) == 0)
-                throw new IOException("Normal klasör olmayan veya bağlantı içeren yol reddedildi.");
+                throw new IOException("The path was rejected because it is not a regular folder or contains a link.");
             ValidateCanonicalName(handle, path);
             return new DirectoryLock(path, handle, FinalPath(handle, 1).TrimEnd('\\'));
         }
@@ -131,7 +131,7 @@ internal static class WindowsFileSafety
                     if (!SameParent(next.PhysicalPath, chain.Last.PhysicalPath))
                     {
                         next.Dispose();
-                        throw new IOException("Klasörün fiziksel üst yolu uyuşmuyor.");
+                        throw new IOException("The folder's physical parent path does not match.");
                     }
                     chain.Add(next);
                 }
@@ -147,10 +147,10 @@ internal static class WindowsFileSafety
     {
         string dos = FinalPath(handle, 0);
         if (!dos.StartsWith(@"\\?\", StringComparison.Ordinal) || dos.StartsWith(@"\\?\UNC\", StringComparison.OrdinalIgnoreCase))
-            throw new NotSupportedException("Yerel fiziksel DOS yolu doğrulanamadı.");
+            throw new NotSupportedException("The local physical DOS path could not be verified.");
         if (!System.IO.Path.TrimEndingDirectorySeparator(dos[4..]).Equals(
             System.IO.Path.TrimEndingDirectorySeparator(System.IO.Path.GetFullPath(requested)), StringComparison.OrdinalIgnoreCase))
-            throw new IOException("Kısa ad, alternatif disk eşlemesi veya fiziksel yol uyuşmazlığı reddedildi.");
+            throw new IOException("A short-name alias, alternate drive mapping or physical path mismatch was rejected.");
     }
 
     internal static string FinalPath(SafeFileHandle handle, uint volumeFormat)
@@ -160,11 +160,11 @@ internal static class WindowsFileSafety
             var buffer = new StringBuilder(32768);
             uint length = GetFinalPathName(handle, buffer, (uint)buffer.Capacity, volumeFormat);
             if (length == 0) throw NativeError(Marshal.GetLastWin32Error(),
-                $"GetFinalPathNameByHandleW: fiziksel yol okunamadı (yol türü: {volumeFormat}).");
-            if (length >= buffer.Capacity) throw new NotSupportedException("Fiziksel yol desteklenen sınırı aşıyor.");
+                $"GetFinalPathNameByHandleW: unable to read the physical path (path type: {volumeFormat}).");
+            if (length >= buffer.Capacity) throw new NotSupportedException("The physical path exceeds the supported length.");
             string path = buffer.ToString();
             if (volumeFormat == 1 && (!path.StartsWith(@"\\?\Volume{", StringComparison.OrdinalIgnoreCase) || !path.Contains(@"}\")))
-                throw new NotSupportedException("Fiziksel hacim GUID yolu doğrulanamadı.");
+                throw new NotSupportedException("The physical volume GUID path could not be verified.");
             return path;
         }
         catch (Exception ex) when (IsInteropUnavailable(ex)) { throw Unsupported(ex); }
@@ -175,7 +175,7 @@ internal static class WindowsFileSafety
         try
         {
             if (!GetFileInformation(handle, out var info)) throw NativeError(Marshal.GetLastWin32Error(),
-                "GetFileInformationByHandle: dosya kimliği okunamadı.");
+                "GetFileInformationByHandle: unable to read the file identity.");
             return info;
         }
         catch (Exception ex) when (IsInteropUnavailable(ex)) { throw Unsupported(ex); }
@@ -188,7 +188,7 @@ internal static class WindowsFileSafety
         RequireNtfs(handle, info.VolumeSerial);
         ulong id = ((ulong)info.IndexHigh << 32) | info.IndexLow;
         if ((info.Attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0 || id == 0 || info.LinkCount != 1)
-            throw new NotSupportedException("Normal tek bağlantılı dosya kimliği doğrulanamadı; hard link/bağlantı reddedildi.");
+            throw new NotSupportedException("A regular single-link file identity could not be verified. Hard links and other links are rejected.");
         return new FileIdentity(FinalPath(handle, 1), info.VolumeSerial, id, info.LinkCount);
     }
 
@@ -199,9 +199,9 @@ internal static class WindowsFileSafety
             var format = new StringBuilder(261);
             if (!GetVolumeInformation(handle, IntPtr.Zero, 0, out uint serial, out _, out _, format, (uint)format.Capacity))
                 throw NativeError(Marshal.GetLastWin32Error(),
-                    "GetVolumeInformationByHandleW: açık nesnenin dosya sistemi doğrulanamadı.");
+                    "GetVolumeInformationByHandleW: unable to verify the open object's file system.");
             if (serial != expectedSerial || !format.ToString().Equals("NTFS", StringComparison.OrdinalIgnoreCase))
-                throw new NotSupportedException("Açık nesnenin NTFS hacim kimliği doğrulanamadı.");
+                throw new NotSupportedException("The open object's NTFS volume identity could not be verified.");
         }
         catch (Exception ex) when (IsInteropUnavailable(ex)) { throw Unsupported(ex); }
     }
@@ -216,21 +216,21 @@ internal static class WindowsFileSafety
     {
         if (string.IsNullOrWhiteSpace(fileName) || fileName is "." or ".." || fileName.EndsWith('.') || fileName.EndsWith(' ')
             || fileName.Length > 255 || fileName.IndexOfAny(System.IO.Path.GetInvalidFileNameChars()) >= 0)
-            throw new NotSupportedException("Hedef dosya adı desteklenmiyor.");
+            throw new NotSupportedException("The destination file name is not supported.");
         string physicalFolder = VerifiedTargetPath(target);
         if (!Volume(FinalPath(source, 1)).Equals(Volume(physicalFolder), StringComparison.Ordinal))
-            throw new NotSupportedException("Açık kaynak ve hedef farklı fiziksel hacimlerde.");
+            throw new NotSupportedException("The open source and destination are on different physical volumes.");
         // Kullanıcı yolu değil, açık ve doğrulanmış hedef tanıtıcısının hacim GUID yolu.
         byte[] buffer = BuildAbsoluteRenameBuffer(physicalFolder + "\\" + fileName);
         var pinned = GCHandle.Alloc(buffer, GCHandleType.Pinned);
         try
         {
             if (!VerifiedTargetPath(target).Equals(physicalFolder, StringComparison.Ordinal))
-                throw new IOException("Hedefin fiziksel yolu taşıma öncesinde değişti.");
+                throw new IOException("The destination's physical path changed before the move.");
             cancellationToken.ThrowIfCancellationRequested(); // Başarılı rename sonrasında iptal kontrolü yoktur.
             if (!SetFileInformation(source, 3 /* FileRenameInfo */, pinned.AddrOfPinnedObject(), (uint)buffer.Length))
                 throw NativeError(Marshal.GetLastWin32Error(),
-                    "SetFileInformationByHandle(FileRenameInfo): handle tabanlı taşıma reddedildi; üzerine yazma veya kopyala-sil yapılmadı.");
+                    "SetFileInformationByHandle(FileRenameInfo): the handle-based move was rejected. No overwrite or copy-and-delete fallback was performed.");
         }
         catch (Exception ex) when (IsInteropUnavailable(ex)) { throw Unsupported(ex); }
         finally { pinned.Free(); GC.KeepAlive(target.Handle); }
@@ -241,17 +241,17 @@ internal static class WindowsFileSafety
         var info = Information(target.Handle);
         RequireNtfs(target.Handle, info.VolumeSerial);
         if ((info.Attributes & FileAttributes.ReparsePoint) != 0 || (info.Attributes & FileAttributes.Directory) == 0)
-            throw new IOException("Hedef normal klasör değil veya reparse point'e dönüşmüş.");
+            throw new IOException("The destination is not a regular folder or has become a reparse point.");
         ValidateCanonicalName(target.Handle, target.Path);
         string physical = FinalPath(target.Handle, 1).TrimEnd('\\');
         if (!physical.Equals(target.PhysicalPath, StringComparison.Ordinal))
-            throw new IOException("Hedef klasörün doğrulanmış fiziksel yolu değişmiş.");
+            throw new IOException("The destination folder's verified physical path has changed.");
         return physical;
     }
 
     private static byte[] BuildAbsoluteRenameBuffer(string physicalDestination)
     {
-        if (IntPtr.Size is not (4 or 8)) throw new NotSupportedException("Desteklenmeyen tanıtıcı mimarisi.");
+        if (IntPtr.Size is not (4 or 8)) throw new NotSupportedException("Unsupported handle architecture.");
         int lengthOffset = Marshal.OffsetOf<RenameBufferHeader>(nameof(RenameBufferHeader.FileNameLength)).ToInt32();
         int nameOffset = Marshal.OffsetOf<RenameBufferHeader>(nameof(RenameBufferHeader.FileName)).ToInt32();
         // Geçersiz UTF-16'yı farklı bir dosya adına dönüştürmek yerine reddet.
@@ -269,12 +269,12 @@ internal static class WindowsFileSafety
         var nativeError = new Win32Exception(code);
         string hint = code switch
         {
-            32 => "Paylaşım çakışması: açık tanıtıcı Sift'e veya başka bir sürece ait olabilir; yalnızca dosyanın başka programda açık olduğunu varsaymayın.",
-            87 => "Windows çağrının parametrelerini reddetti; reddedilen alan bu hata kodundan tek başına belirlenemez.",
+            32 => "Sharing conflict: the open handle may belong to Sift or another process. This does not necessarily mean another application has the file open.",
+            87 => "Windows rejected the call parameters. This error code alone does not identify which parameter was rejected.",
             _ => ""
         };
         // Sonuç tablosuna ex.Message aktarılır; sistem hatası yalnızca InnerException içinde kalmamalı.
-        string detail = $"{message}\nWindows hata kodu: {code} (0x{code:X8}). {nativeError.Message}";
+        string detail = $"{message}\nWindows error code: {code} (0x{code:X8}). {UiText.WindowsError(code)}";
         if (hint.Length > 0) detail += "\n" + hint;
         return code switch
         {
@@ -284,7 +284,7 @@ internal static class WindowsFileSafety
         };
     }
     private static bool IsInteropUnavailable(Exception ex) => ex is DllNotFoundException or EntryPointNotFoundException or BadImageFormatException;
-    private static NotSupportedException Unsupported(Exception ex) => new("Windows fiziksel doğrulama/taşıma API'si kullanılamıyor. Güvensiz yedek yönteme geçilmedi.", ex);
+    private static NotSupportedException Unsupported(Exception ex) => new("The Windows physical verification or move API is unavailable. No unsafe fallback was used.", ex);
 
     [StructLayout(LayoutKind.Sequential)]
     internal struct NativeTime

@@ -32,10 +32,10 @@ public sealed class RuleValueListControl : UserControl
         Margin = new Padding(0, 0, 0, 10);
         entry.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         entry.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 70));
-        input.PlaceholderText = extensions ? "pdf veya .pdf" : "Örnek: lecture";
-        input.AccessibleName = extensions ? "Eklenecek uzantı" : "Eklenecek anahtar kelime";
+        input.PlaceholderText = extensions ? "pdf or .pdf" : "Example: lecture";
+        input.AccessibleName = extensions ? "Extension to add" : "Keyword to add";
         input.Margin = new Padding(0, 3, 6, 3);
-        var add = new EspressoButton { Text = "Ekle", AutoSize = true, Dock = DockStyle.Top, Margin = Padding.Empty };
+        var add = new EspressoButton { Text = "Add", AutoSize = true, Dock = DockStyle.Top, Margin = Padding.Empty };
         add.Click += (_, _) => AddInput();
         input.KeyDown += (_, e) =>
         {
@@ -96,19 +96,19 @@ public sealed class RuleValueListControl : UserControl
     {
         error = null;
         value = value.Trim();
-        if (value.Length == 0) error = "Boş değer eklenemez.";
-        else if (extensions && !RuleValues.IsValidExtension(value)) error = "Her uzantıyı pdf veya .pdf biçiminde ayrı ekleyin.";
+        if (value.Length == 0) error = "Enter a value first.";
+        else if (extensions && !RuleValues.IsValidExtension(value)) error = "Add each extension separately, such as pdf or .pdf.";
         else
         {
             if (extensions) value = RuleValues.NormalizeExtension(value);
-            if (values.Contains(value, StringComparer.OrdinalIgnoreCase)) error = "Bu değer zaten ekli.";
+            if (values.Contains(value, StringComparer.OrdinalIgnoreCase)) error = "This value has already been added.";
         }
         if (error is not null) return false;
         values.Add(value);
         var chip = new EspressoButton
         {
             Text = value + "  ×", AutoSize = true,
-            FlatStyle = FlatStyle.Flat, AccessibleName = value + " değerini kaldır",
+            FlatStyle = FlatStyle.Flat, AccessibleName = value + " — remove value",
             AutoEllipsis = true, MaximumSize = new Size(Math.Max(1, ClientSize.Width), 0),
             Margin = new Padding(0, 5, 5, 0)
         };

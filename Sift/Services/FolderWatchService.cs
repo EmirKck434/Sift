@@ -25,7 +25,7 @@ public sealed class FolderWatchService : IFolderWatchSource
         FileMoveService.RejectProtectedPath(this.folder);
         WindowsFileSafety.RequirePath(this.folder);
         if (this.folder.Equals(Path.GetPathRoot(this.folder), StringComparison.OrdinalIgnoreCase))
-            throw new NotSupportedException("Disk kökü izlenemez; belirli bir klasör seçin.");
+            throw new NotSupportedException("A drive root cannot be monitored. Choose a specific folder.");
         watcher = new FileSystemWatcher(this.folder)
         {
             IncludeSubdirectories = false,
@@ -53,7 +53,7 @@ public sealed class FolderWatchService : IFolderWatchSource
         using var chain = WindowsFileSafety.LockDirectories(folder, allowMissing: false, moveTarget: true);
         var info = WindowsFileSafety.Information(chain.Last.Handle);
         ulong id = ((ulong)info.IndexHigh << 32) | info.IndexLow;
-        if (id == 0) throw new IOException("İzlenen klasörün kimliği doğrulanamadı.");
+        if (id == 0) throw new IOException("The monitored folder's identity could not be verified.");
         return new(chain.Last.PhysicalPath, info.VolumeSerial, id);
     }
 
@@ -69,7 +69,7 @@ public sealed class FolderWatchService : IFolderWatchSource
         foreach (string path in Directory.EnumerateFileSystemEntries(folder, "*", SearchOption.TopDirectoryOnly))
         {
             token.ThrowIfCancellationRequested();
-            if (++entries > maximumFiles) throw new IOException("İzleme dosya/girdi sınırını aştı; otomatik düzenleme durduruldu.");
+            if (++entries > maximumFiles) throw new IOException("The monitoring file or entry limit was exceeded. Auto Organize stopped.");
             try
             {
                 if ((File.GetAttributes(path) & FileAttributes.Directory) != 0) continue;
@@ -77,9 +77,9 @@ public sealed class FolderWatchService : IFolderWatchSource
                 WindowsFileSafety.ValidateCanonicalName(handle, path);
                 var info = WindowsFileSafety.Information(handle);
                 string physical = WindowsFileSafety.FinalPath(handle, 1);
-                if (!WindowsFileSafety.SameParent(physical, chain.Last.PhysicalPath)) throw new IOException("Dosyanın fiziksel üst yolu izlenen klasörle uyuşmuyor.");
+                if (!WindowsFileSafety.SameParent(physical, chain.Last.PhysicalPath)) throw new IOException("The file's physical parent path does not match the monitored folder.");
                 ulong id = ((ulong)info.IndexHigh << 32) | info.IndexLow;
-                if (id == 0) throw new IOException("Envanter dosya kimliği okunamadı.");
+                if (id == 0) throw new IOException("Unable to read a file identity for the inventory.");
                 result.Add(new(path, new(physical, info.VolumeSerial, id, info.LinkCount), info.Length,
                     info.Modified.Utc, info.Created.Utc, info.Attributes));
             }

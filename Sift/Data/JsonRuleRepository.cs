@@ -24,17 +24,17 @@ public sealed class JsonRuleRepository : IRuleRepository
         catch (FileNotFoundException) { return []; }
         catch (DirectoryNotFoundException) { return []; }
         var rules = JsonSerializer.Deserialize<List<OrganizationRule>>(json, Options)
-            ?? throw new JsonException("Kural listesi boş bir JSON değeri olamaz.");
+            ?? throw new JsonException("The rules list cannot be a null JSON value.");
         if (rules.Any(rule => rule is null || RuleValidation.GetError(rule) is not null)
             || rules.Select(r => r.Id).Distinct().Count() != rules.Count)
-            throw new JsonException("Kural dosyasında geçersiz veya yinelenen kayıtlar var.");
+            throw new JsonException("The rules file contains invalid or duplicate records.");
         return rules.Select(RuleValues.Normalize).ToList();
     }
 
     public void Save(IReadOnlyCollection<OrganizationRule> rules)
     {
         if (rules.Any(r => r is null || RuleValidation.GetError(r) is not null) || rules.Select(r => r.Id).Distinct().Count() != rules.Count)
-            throw new ArgumentException("Geçersiz kural listesi.", nameof(rules));
+            throw new ArgumentException("Invalid rules list.", nameof(rules));
         fileStore.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(filePath))!);
         var temporaryPath = filePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
         bool temporaryCreated = false;

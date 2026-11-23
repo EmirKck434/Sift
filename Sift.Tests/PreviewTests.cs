@@ -75,7 +75,7 @@ internal static partial class Program
         sameFolderRule.TargetFolder = source;
         result = service.Create(source, new(), [sameFolderRule]);
         Check(result.Items.Single(i => i.SourcePath == file).Status == PreviewStatus.Skipped, "Identical source and destination skipped");
-        Check(result.Items.Single(i => i.SourcePath == file).Detail.Contains("aynı"), "Same path explained");
+        Check(result.Items.Single(i => i.SourcePath == file).Detail.Contains("same"), "Same path explained");
         var missingTarget = RuleValues.Normalize(first);
         missingTarget.Id = Guid.NewGuid();
         missingTarget.TargetFolder = "";

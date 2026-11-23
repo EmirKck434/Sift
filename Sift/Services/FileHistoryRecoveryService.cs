@@ -29,18 +29,18 @@ public sealed class FileHistoryRecoveryService
                 if (entry.State == FileHistoryState.UndoPending && originalMatches && !movedPresent)
                 {
                     state = FileHistoryState.Undone;
-                    detail = "Yarım geri alma: dosya ilk konumunda kimlik/içerik ile doğrulandı. Kayıt tamamlandı; dosya taşınmadı.";
+                    detail = "Interrupted Undo: the file's identity and contents were verified at its original location. The record was completed; the file was not moved.";
                 }
                 else if (entry.State == FileHistoryState.UndoPending && movedMatches && !originalPresent)
                 {
                     state = FileHistoryState.Moved;
-                    detail = "Yarım geri alma: dosya taşındığı konumda değişmeden doğrulandı. Yeniden geri alma yalnızca yeni açık onayla mümkündür.";
+                    detail = "Interrupted Undo: the file was verified unchanged at its moved location. Undo requires fresh confirmation.";
                 }
                 else
-                    detail = $"Yarım işlem güvenilir biçimde tamamlanmış sayılamadı. Eski konum mevcut: {originalPresent}; taşınan konum mevcut: {movedPresent}; ilk snapshot eşleşiyor: {originalMatches}; son snapshot eşleşiyor: {movedMatches}. Otomatik Undo kapalı.";
+                    detail = $"The interrupted operation could not be confirmed as complete. Original location present: {originalPresent}; moved location present: {movedPresent}; original snapshot matches: {originalMatches}; final snapshot matches: {movedMatches}. Automatic Undo is disabled.";
             }
             catch (Exception ex) when (FileMoveService.IsHistoryError(ex))
-            { detail = "Yarım işlemin gerçek konumu/kimliği doğrulanamadı. Otomatik Undo kapalı. " + ex.Message; }
+            { detail = "The file's actual location or identity could not be verified after an interrupted operation. Automatic Undo is disabled. " + ex.Message; }
             session.Save(entry with { State = state, UpdatedUtc = DateTime.UtcNow, Detail = detail });
         }
     }

@@ -14,6 +14,22 @@ public sealed class PreviewControl : UserControl
     private readonly Func<string, bool> confirmMove;
     private readonly Func<Task> beforeManualOperation;
     private bool openingHistory;
+    private FileHistoryForm? historyWindow;
+    private bool closing;
+    private int historyReads;
+    private int previewJobs;
+    public bool HasUiOperation => IsMoving || openingHistory || historyReads > 0 || previewJobs > 0;
+    public void RequestShutdown(bool systemShutdown = false)
+    {
+        closing = true; previewCancellation?.Cancel(); moveCancellation?.Cancel();
+        historyWindow?.RequestShutdown(systemShutdown); UpdateActionState();
+    }
+    public async Task WaitForIdleAsync()
+    {
+        if (historyWindow is { IsDisposed: false } history)
+        { await history.WaitForIdleAsync(); history.Close(); }
+        while (HasUiOperation) await Task.Delay(40);
+    }
     private readonly Button generateButton;
     private readonly Button moveButton;
     private readonly Button stopButton;
@@ -51,7 +67,7 @@ public sealed class PreviewControl : UserControl
         this.repository = repository;
         this.moveService = moveService ?? new FileMoveService();
         this.beforeManualOperation = beforeManualOperation ?? (() => { FileOperationCoordinator.Shared.StopAutomatic(); return Task.CompletedTask; });
-        this.confirmMove = confirmMove ?? (message => MessageBox.Show(this, message, "Dosyaları taşımayı onayla",
+        this.confirmMove = confirmMove ?? (message => Sift.Forms.AppDialog.Show(this, message, "Confirm File Move",
             MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) == DialogResult.Yes);
         BackColor = EspressoTheme.Background;
         var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(24), ColumnCount = 1, RowCount = 5 };
@@ -61,33 +77,33 @@ public sealed class PreviewControl : UserControl
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        sourceLabel = new Label { Text = "Kaynak: Dosyalar sekmesinden bir klasör seçin.", AutoSize = true, Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 12) };
+        sourceLabel = new Label { Text = "Source: Choose a folder in Files.", AutoSize = true, Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 12) };
         generateButton = new EspressoButton
         {
-            Text = "Önizlemeyi oluştur", AutoSize = true,
+            Text = UiText.GeneratePreview, AutoSize = true,
             FlatStyle = FlatStyle.Flat, Margin = new Padding(0, 0, 0, 12)
         };
         generateButton.FlatAppearance.BorderSize = 0;
         generateButton.Click += async (_, _) => await GeneratePreviewAsync();
         moveButton = new EspressoButton
         {
-            Text = "Dosyaları taşı", AutoSize = true, Enabled = false,
+            Text = UiText.MoveFiles, AutoSize = true, Enabled = false,
             Margin = new Padding(10, 0, 0, 12)
         };
         moveButton.Click += async (_, _) => await MoveFilesAsync();
         var actions = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, Margin = Padding.Empty };
-        stopButton = new EspressoButton { Text = "Kalanları durdur", AutoSize = true, Enabled = false, Margin = new Padding(10, 0, 0, 12) };
+        stopButton = new EspressoButton { Text = UiText.StopRemaining, AutoSize = true, Enabled = false, Margin = new Padding(10, 0, 0, 12) };
         actions.Controls.AddRange([generateButton, moveButton, stopButton]);
         stateLabel = new Label
         {
-            Text = "Önizleme oluşturulmadı. Taşıma yalnızca Dosyaları taşı düğmesi ve açık onayla başlatılır.",
+            Text = "No preview yet. Files move only after you select Move Files and confirm.",
             AutoSize = true, Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 12)
         };
         stopButton.Click += (_, _) =>
         {
             moveCancellation?.Cancel();
             stopButton.Enabled = false;
-            if (IsMoving) stateLabel.Text = "Durdurma istendi. Tamamlanan veya o anda tamamlanmakta olan taşıma geri alınmaz; sonuçları bekleyin.";
+            if (IsMoving) stateLabel.Text = "Stop requested. Completed moves and a move already in progress cannot be cancelled. Please wait for the results.";
         };
         grid = new DataGridView
         {
@@ -98,24 +114,24 @@ public sealed class PreviewControl : UserControl
             BorderStyle = BorderStyle.None,
             AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.None,
             EnableHeadersVisualStyles = false, ColumnHeadersHeight = 38,
-            AccessibleName = "Salt okunur kural önizlemesi"
+            AccessibleName = "Read-only rule preview"
         };
         grid.ColumnHeadersDefaultCellStyle.WrapMode = DataGridViewTriState.False;
         grid.RowTemplate.Height = 32;
-        AddColumn(nameof(PreviewItem.FileName), "Dosya adı", 170);
-        AddColumn(nameof(PreviewItem.CurrentLocation), "Mevcut konum", 240);
-        AddColumn(nameof(PreviewItem.RuleName), "Eşleşen kural", 170);
-        AddColumn(nameof(PreviewItem.TargetFolder), "Hedef klasör", 240);
-        AddColumn(nameof(PreviewItem.StatusText), "İşlem durumu", 215);
-        AddColumn(nameof(PreviewItem.Detail), "Açıklama", 400);
+        AddColumn(nameof(PreviewItem.FileName), UiText.FileName, 170);
+        AddColumn(nameof(PreviewItem.CurrentLocation), "Current Location", 240);
+        AddColumn(nameof(PreviewItem.RuleName), "Matched Rule", 170);
+        AddColumn(nameof(PreviewItem.TargetFolder), UiText.DestinationFolder, 240);
+        AddColumn(nameof(PreviewItem.StatusText), UiText.Status, 215);
+        AddColumn(nameof(PreviewItem.Detail), UiText.Details, 400);
         grid.ColumnHeaderMouseClick += Grid_ColumnHeaderMouseClick;
         grid.CellFormatting += (_, e) =>
         {
             if (e.RowIndex < 0 || grid.Rows[e.RowIndex].DataBoundItem is not PreviewItem item) return;
             if (item.Status == PreviewStatus.Conflict) e.CellStyle!.ForeColor = EspressoTheme.Error;
         };
-        summaryLabel = new Label { AutoSize = true, Dock = DockStyle.Fill, Margin = new Padding(0, 12, 0, 0), Text = "Henüz sonuç yok." };
-        layout.Controls.Add(EspressoLayout.Header("Önizleme", "Planı incele. Dosyalar yalnızca açık onayınla taşınır."), 0, 0);
+        summaryLabel = new Label { AutoSize = true, Dock = DockStyle.Fill, Margin = new Padding(0, 12, 0, 0), Text = "No results yet." };
+        layout.Controls.Add(EspressoLayout.Header(UiText.Preview, "Review the plan. Files move only after you confirm."), 0, 0);
         var actionCard = new EspressoCard { Dock = DockStyle.Top, AutoSize = true };
         var actionLayout = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 1, RowCount = 2 };
         actionLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -131,7 +147,7 @@ public sealed class PreviewControl : UserControl
             AllowUserToResizeColumns = true, RowHeadersVisible = false,
             MultiSelect = false, SelectionMode = DataGridViewSelectionMode.FullRowSelect,
             AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.None,
-            AccessibleName = "Son tamamlanan taşımanın sonuçları"
+            AccessibleName = "Results of the last completed move"
         };
         foreach (DataGridViewColumn column in grid.Columns)
             resultGrid.Columns.Add((DataGridViewColumn)column.Clone());
@@ -143,12 +159,12 @@ public sealed class PreviewControl : UserControl
             resultSortProperty = property;
             BindMoveResults();
         };
-        resultLabel = new Label { AutoSize = true, Dock = DockStyle.Fill, Text = "Henüz tamamlanan taşıma yok.", Margin = new Padding(0, 0, 0, 8) };
+        resultLabel = new Label { AutoSize = true, Dock = DockStyle.Fill, Text = "No completed moves yet.", Margin = new Padding(0, 0, 0, 8) };
         resultDetails = new EspressoDetailsBox
         {
             Dock = DockStyle.Fill,
-            AccessibleName = "Seçilen dosyanın tam işlem ve hata açıklaması",
-            Text = "Ayrıntısını görmek için bir işlem sonucu seçin.",
+            AccessibleName = "Full operation and error details for the selected file",
+            Text = "Select a result to view its details.",
             Margin = new Padding(0, 8, 0, 0)
         };
         resultGrid.SelectionChanged += (_, _) =>
@@ -164,24 +180,27 @@ public sealed class PreviewControl : UserControl
         resultLayout.Controls.Add(resultLabel, 0, 0);
         resultLayout.Controls.Add(resultGrid, 0, 1);
         resultLayout.Controls.Add(resultDetails, 0, 2);
-        historyButton = new EspressoButton { Text = "İşlem geçmişi / Geri al", AutoSize = true };
+        historyButton = new EspressoButton { Text = "History / Undo", AutoSize = true };
         historyButton.Click += async (_, _) =>
         {
-            if (IsMoving || openingHistory) return;
+            if (closing || IsMoving || openingHistory) return;
             openingHistory = true;
             IsMoving = true; UpdateActionState(); MovementStateChanged?.Invoke(this, EventArgs.Empty);
             try
             {
                 await this.beforeManualOperation();
+                if (closing) return;
                 IsMoving = false;
                 using var historyForm = new FileHistoryForm(this.moveService.History,
                     value => { IsMoving = value; UpdateActionState(); MovementStateChanged?.Invoke(this, EventArgs.Empty); },
-                    () => { InvalidatePreview("Geri alma işlemi denendi; dosya konumları değişmiş olabilir."); MoveCompleted?.Invoke(this, EventArgs.Empty); });
-                historyForm.ShowDialog(this);
+                    () => { InvalidatePreview("Undo was attempted; file locations may have changed."); MoveCompleted?.Invoke(this, EventArgs.Empty); },
+                    undo: new FileUndoService(this.moveService.History, coordinator: this.moveService.Coordinator));
+                historyWindow = historyForm;
+                historyForm.ShowDialog(FindForm());
             }
             finally
             {
-                openingHistory = false; IsMoving = false; UpdateActionState();
+                historyWindow = null; openingHistory = false; IsMoving = false; UpdateActionState();
                 MovementStateChanged?.Invoke(this, EventArgs.Empty);
             }
         };
@@ -192,9 +211,9 @@ public sealed class PreviewControl : UserControl
         resultsShell.Controls.Add(historyButton, 0, 0);
         resultsShell.Controls.Add(resultLayout, 0, 1);
         resultTabs = new EspressoTabControl { Dock = DockStyle.Fill };
-        var planTab = new TabPage("Önizleme planı");
+        var planTab = new TabPage(UiText.PreviewPlan);
         planTab.Controls.Add(grid);
-        moveResultsTab = new TabPage("Son taşıma sonuçları");
+        moveResultsTab = new TabPage(UiText.LastMoveResults);
         moveResultsTab.Controls.Add(resultsShell);
         resultTabs.TabPages.AddRange([planTab, moveResultsTab]);
         var tableCard = new EspressoCard { Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 14) };
@@ -209,6 +228,8 @@ public sealed class PreviewControl : UserControl
 
     internal async Task InspectHistoryAsync()
     {
+        if (closing) return;
+        historyReads++;
         int inspectedVersion = version;
         try
         {
@@ -220,16 +241,17 @@ public sealed class PreviewControl : UserControl
                 return count;
             });
             if (IsDisposed || Disposing || IsMoving || inspectedVersion != version || lastMoveResult is not null) return;
-            if (pending > 0) resultLabel.Text = "Yarım işlem kayıtları değerlendirildi. İşlem geçmişi / Geri al düğmesinden sonuçlarını kontrol edin. Hiçbir dosya otomatik taşınmadı.";
+            if (pending > 0) resultLabel.Text = "Interrupted operations have been reviewed. Select History / Undo to see the results. No files were moved automatically.";
         }
         catch (Exception ex) when (FileMoveService.IsHistoryError(ex))
         {
             if (IsDisposed || Disposing) return;
             if (IsMoving || inspectedVersion != version || lastMoveResult is not null) return;
-            resultLabel.Text = "Geçmiş okunamadı; mevcut geçmiş korunuyor. Taşıma/geri alma geçmiş doğrulanmadan çalışmaz. " + ex.Message;
+            resultLabel.Text = "Unable to read history. Existing data is preserved. Move and Undo are disabled until history can be verified. " + ex.Message;
             resultLabel.ForeColor = EspressoTheme.Error;
-            if (!IsMoving) stateLabel.Text = "Geçmiş hatası: Son taşıma sonuçları bölümündeki açıklamayı kontrol edin.";
+            if (!IsMoving) stateLabel.Text = "History error: Check the details in Last Move Results.";
         }
+        finally { historyReads--; }
     }
 
     private void AddColumn(string property, string title, int width) => grid.Columns.Add(new DataGridViewTextBoxColumn
@@ -243,9 +265,9 @@ public sealed class PreviewControl : UserControl
         if (string.Equals(sourceFolder, folder, StringComparison.Ordinal) && scanOptions == options) return;
         sourceFolder = folder;
         scanOptions = options;
-        sourceLabel.Text = string.IsNullOrWhiteSpace(folder) ? "Kaynak: Dosyalar sekmesinden bir klasör seçin."
-            : $"Kaynak: {folder}\nAlt klasörler: {(options.IncludeSubfolders ? "açık" : "kapalı")} • Gizli/sistem dosyaları: {(options.ShowHidden ? "göster" : "gizle")}";
-        InvalidatePreview("Kaynak klasör veya tarama seçenekleri değişti.");
+        sourceLabel.Text = string.IsNullOrWhiteSpace(folder) ? "Source: Choose a folder in Files."
+            : $"Source: {folder}\nSubfolders: {(options.IncludeSubfolders ? "on" : "off")} • Hidden/system files: {(options.ShowHidden ? "shown" : "hidden")}";
+        InvalidatePreview("The source folder or scan options have changed.");
     }
 
     public void InvalidatePreview(string reason)
@@ -257,19 +279,19 @@ public sealed class PreviewControl : UserControl
         ruleFingerprint = null;
         items = [];
         grid.DataSource = null;
-        summaryLabel.Text = "Güncel sonuç yok.";
-        stateLabel.Text = "Önizleme güncel değil. " + reason + " Önizlemeyi yeniden oluşturun.";
+        summaryLabel.Text = "No current results.";
+        stateLabel.Text = "Preview is out of date. " + reason + " Generate a new preview.";
         stateLabel.ForeColor = EspressoTheme.Warning;
         UpdateActionState();
     }
 
     private async Task GeneratePreviewAsync()
     {
-        if (IsMoving) return;
-        InvalidatePreview("Yeni önizleme istendi.");
+        if (closing || IsMoving) return;
+        InvalidatePreview("A new preview was requested.");
         if (string.IsNullOrWhiteSpace(sourceFolder))
         {
-            stateLabel.Text = "Önce Dosyalar sekmesinden bir kaynak klasör seçin.";
+            stateLabel.Text = "Choose a source folder in Files first.";
             return;
         }
         int requestedVersion = version;
@@ -277,7 +299,8 @@ public sealed class PreviewControl : UserControl
         var options = scanOptions;
         using var cancellation = new CancellationTokenSource();
         previewCancellation = cancellation;
-        stateLabel.Text = "Önizleme hesaplanıyor… Dosyalar yalnızca okunuyor.";
+        previewJobs++;
+        stateLabel.Text = "Generating preview… Files are read only.";
         stateLabel.ForeColor = ForeColor;
         try
         {
@@ -295,20 +318,20 @@ public sealed class PreviewControl : UserControl
             ruleFingerprint = calculation.Fingerprint;
             UpdateActionState();
             stateLabel.Text = result.Notice.Length > 0 ? result.Notice
-                : "Önizleme hazır • Yalnızca anlık plan; hiçbir dosya taşınmadı. Diskte değişiklik yaptıysanız yeniden oluşturun.";
-            summaryLabel.Text = $"İncelenen: {result.TotalCount:N0} • Eşleşen: {result.MatchedCount:N0} • Çakışma: {result.ConflictCount:N0} • Eşleşmeyen: {result.UnmatchedCount:N0}\n"
-                + $"Atlanan: {result.SkippedCount:N0} • Taramada okunamayan öğe: {result.UnreadableItems:N0}";
+                : "Preview ready • This is a snapshot; no files have moved. Generate it again if files have changed.";
+            summaryLabel.Text = $"Scanned: {result.TotalCount:N0} • Matched: {result.MatchedCount:N0} • Conflicts: {result.ConflictCount:N0} • Unmatched: {result.UnmatchedCount:N0}\n"
+                + $"Skipped: {result.SkippedCount:N0} • Unreadable items: {result.UnreadableItems:N0}";
         }
         catch (OperationCanceledException) { }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SecurityException or JsonException or ArgumentException or NotSupportedException)
         {
             if (IsDisposed || Disposing || requestedVersion != version) return;
             stateLabel.Text = ex is JsonException
-                ? "Kurallar okunamadı: JSON bozuk veya geçersiz. Kurallar sekmesinden kontrol edin."
-                : "Önizleme oluşturulamadı. Kaynak klasörü, kuralları ve erişim izinlerini kontrol edin. " + ex.Message;
+                ? "Unable to load rules: the JSON is damaged or invalid. Check Rules."
+                : "Unable to generate a preview. Check the source folder, rules and access permissions. " + ex.Message;
             stateLabel.ForeColor = EspressoTheme.Error;
         }
-        finally { if (ReferenceEquals(previewCancellation, cancellation)) previewCancellation = null; }
+        finally { previewJobs--; if (ReferenceEquals(previewCancellation, cancellation)) previewCancellation = null; }
     }
 
     private void Grid_ColumnHeaderMouseClick(object? sender, DataGridViewCellMouseEventArgs e)
@@ -370,7 +393,7 @@ public sealed class PreviewControl : UserControl
         var firstDetail = lastMoveResult.Items.FirstOrDefault(i => i.Status == FileMoveStatus.Failed)
             ?? lastMoveResult.Items.FirstOrDefault();
         if (firstDetail is not null) ShowMoveDetails(firstDetail);
-        else resultDetails.Text = "Gösterilecek işlem sonucu yok.";
+        else resultDetails.Text = "No operation results to display.";
         foreach (DataGridViewColumn column in resultGrid.Columns)
         {
             string title = column.HeaderText.TrimEnd(' ', '▲', '▼');
@@ -380,18 +403,18 @@ public sealed class PreviewControl : UserControl
 
     private void ShowMoveDetails(FileMoveItem item)
     {
-        resultDetails.Text = $"Dosya: {item.FileName} • Durum: {item.StatusText}\r\n"
-            + $"Kaynak: {item.Plan.SourcePath}\r\nHedef: {item.Plan.DestinationPath}\r\n"
+        resultDetails.Text = $"File: {item.FileName} • Status: {item.StatusText}\r\n"
+            + $"Source: {item.Plan.SourcePath}\r\nDestination: {item.Plan.DestinationPath}\r\n"
             + item.Detail.Replace("\r\n", "\n").Replace("\n", "\r\n");
         resultDetails.ScrollToStart();
     }
 
     private void UpdateActionState()
     {
-        generateButton.Enabled = !IsMoving;
-        historyButton.Enabled = !IsMoving;
+        generateButton.Enabled = !closing && !IsMoving;
+        historyButton.Enabled = !closing && !IsMoving;
         stopButton.Enabled = IsMoving && moveCancellation is { IsCancellationRequested: false };
-        moveButton.Enabled = !IsMoving && !IsStale && items.Any(i => i.Status == PreviewStatus.Planned)
+        moveButton.Enabled = !closing && !IsMoving && !IsStale && items.Any(i => i.Status == PreviewStatus.Planned)
             && items.Where(i => i.Status == PreviewStatus.Planned).All(i => i.SourceSnapshot?.Identity is not null);
     }
 
@@ -400,41 +423,42 @@ public sealed class PreviewControl : UserControl
 
     private async Task MoveFilesAsync()
     {
-        if (IsMoving || IsStale || !moveButton.Enabled) return;
+        if (closing || IsMoving || IsStale || !moveButton.Enabled) return;
         int approvedVersion = version;
         var approvedItems = items.ToArray();
         string approvedSource = sourceFolder;
         string? approvedRules = ruleFingerprint;
         bool started = false;
         using var cancellation = new CancellationTokenSource();
+        moveCancellation = cancellation;
         IsMoving = true;
         UpdateActionState();
         try
         {
             MovementStateChanged?.Invoke(this, EventArgs.Empty);
             await beforeManualOperation();
-            if (IsDisposed || Disposing || approvedVersion != version || IsStale) return;
+            if (closing || IsDisposed || Disposing || approvedVersion != version || IsStale) return;
             // UI dışında düzenlenmiş JSON da onay öncesinde kontrol edilir.
             string currentRules = await Task.Run(() => Fingerprint(repository.Load()));
-            if (IsDisposed || Disposing || approvedVersion != version || IsStale) return;
+            if (closing || IsDisposed || Disposing || approvedVersion != version || IsStale) return;
             if (currentRules != approvedRules)
             {
-                InvalidatePreview("Kayıtlı kurallar değişmiş.");
+                InvalidatePreview("Saved rules have changed.");
                 return;
             }
             int planned = approvedItems.Count(i => i.Status == PreviewStatus.Planned);
             int conflicts = approvedItems.Count(i => i.Status == PreviewStatus.Conflict);
             int otherSkipped = approvedItems.Length - planned - conflicts;
-            if (!confirmMove($"Taşınması planlanan: {planned:N0}\nÇakışmalı (taşınmayacak): {conflicts:N0}\nDiğer atlanacak: {otherSkipped:N0}\n\n"
-                + "Dosyalar yeniden doğrulanacak; değişen veya güvenli bulunmayan dosyalar taşınmayacak.\n"
-                + "Yalnızca aynı yerel sabit NTFS hacmi desteklenir. Geri alma yalnızca geçmişi ve dosyası doğrulanabilen taşımalarda mümkündür.\n\nDosyaları gerçekten taşımak istiyor musunuz?")) return;
-            if (IsDisposed || Disposing || approvedVersion != version || IsStale) return;
+            if (!confirmMove($"Planned moves: {planned:N0}\nConflicts (will not move): {conflicts:N0}\nOther skipped files: {otherSkipped:N0}\n\n"
+                + "Files will be checked again. Changed or unsafe files will not be moved.\n"
+                + "Only moves within the same local fixed NTFS volume are supported. Undo is available only when the history and file can be verified.\n\nMove these files now?")) return;
+            if (closing || IsDisposed || Disposing || approvedVersion != version || IsStale) return;
 
             string confirmedRules = await Task.Run(() => Fingerprint(repository.Load()));
-            if (IsDisposed || Disposing || approvedVersion != version || IsStale) return;
+            if (closing || IsDisposed || Disposing || approvedVersion != version || IsStale) return;
             if (confirmedRules != approvedRules)
             {
-                InvalidatePreview("Onay penceresi açıkken kayıtlı kurallar değişmiş.");
+                InvalidatePreview("Saved rules changed while confirmation was open.");
                 return;
             }
 
@@ -442,48 +466,48 @@ public sealed class PreviewControl : UserControl
             UpdateActionState();
             IsStale = true; // Aynı onaylı plan ikinci kez yürütülemez.
             started = true;
-            stateLabel.Text = "Dosyalar doğrulanıyor ve taşınıyor… Lütfen işlemin bitmesini bekleyin.";
+            stateLabel.Text = "Checking and moving files… Please wait for the operation to finish.";
             var request = new FileMoveRequest(approvedSource, approvedItems, IsPreviewCurrent: true, IsConfirmed: true);
             var result = await Task.Run(() => moveService.Execute(request, cancellation.Token));
             if (IsDisposed || Disposing) return;
             // Tamamlanan gerçek işlemler, önizleme değişse bile kendi bağlamında görünür kalır.
             lastMoveResult = result;
             BindMoveResults();
-            string counts = $"Taşınan: {result.MovedCount:N0} • Atlanan: {result.SkippedCount:N0} • Başarısız: {result.FailedCount:N0}";
+            string counts = $"Moved: {result.MovedCount:N0} • Skipped: {result.SkippedCount:N0} • Failed: {result.FailedCount:N0}";
             bool sameVersion = approvedVersion == version;
-            resultLabel.Text = $"Kaynak: {approvedSource}\nOnaylanan önizleme sürümü: {approvedVersion} • "
-                + (result.WasCancelled ? "Durdurma istendi; tamamlanan taşıma geri alınmadı. " : "İşlem tamamlandı. ")
-                + counts + (sameVersion ? "" : "\nBu sonuçlar önceki plana aittir; mevcut önizleme durumunu değiştirmez.");
-            moveResultsTab.Text = "Son taşıma sonuçları";
+            resultLabel.Text = $"Source: {approvedSource}\nApproved preview version: {approvedVersion} • "
+                + (result.WasCancelled ? "Stop requested. Completed moves have not been undone. " : "Operation completed. ")
+                + counts + (sameVersion ? "" : "\nThese results belong to an earlier plan and do not change the current preview.");
+            moveResultsTab.Text = UiText.LastMoveResults;
             if (sameVersion)
             {
                 items = [];
                 grid.DataSource = null;
                 resultTabs.SelectedTab = moveResultsTab;
                 stateLabel.Text = result.WasCancelled
-                    ? "Durdurma tamamlandı. Gerçek işlem sonuçlarını kontrol edin; taşınan dosyalar geri alınmadı."
-                    : "Taşıma tamamlandı. Sonuçlar ayrı sekmede; yeni taşıma için yeniden önizleme oluşturun.";
+                    ? "Stopped. Check the operation results; completed moves have not been undone."
+                    : "Move complete. See Last Move Results. Generate a new preview before moving more files.";
                 stateLabel.ForeColor = result.FailedCount > 0 ? EspressoTheme.Error : ForeColor;
                 summaryLabel.Text = counts;
             }
-            else moveResultsTab.Text = "Son taşıma sonuçları (önceki plan)";
+            else moveResultsTab.Text = "Last Move Results (Previous Plan)";
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SecurityException or JsonException or ArgumentException or NotSupportedException)
         {
             if (IsDisposed || Disposing) return;
-            string message = (started ? "Bazı dosyalar taşınmış olabilir. Kaynak ve hedefleri kontrol edip yeniden önizleme oluşturun. "
-                : "Taşıma başlatılmadı. Kuralları ve erişim izinlerini kontrol edin. ") + ex.Message;
+            string message = (started ? "Some files may have moved. Check source and destination folders, then generate a new preview. "
+                : "The move did not start. Check rules and access permissions. ") + ex.Message;
             if (approvedVersion == version)
             {
-                InvalidatePreview("Taşıma hazırlığı veya sonuç işlemesi tamamlanamadı.");
+                InvalidatePreview("Move preparation or result processing could not be completed.");
                 stateLabel.Text = message;
                 stateLabel.ForeColor = EspressoTheme.Error;
             }
             if (started)
             {
-                resultLabel.Text = $"Son girişim: {approvedSource}\nÖnizleme sürümü: {approvedVersion}\n" + message
-                    + "\nAşağıdaki önceki sonuçlar bu girişime ait değildir.\n\n" + resultLabel.Text;
-                moveResultsTab.Text = "Taşıma sonuçları / son girişimde hata";
+                resultLabel.Text = $"Last attempt: {approvedSource}\nPreview version: {approvedVersion}\n" + message
+                    + "\nThe previous results below do not belong to this attempt.\n\n" + resultLabel.Text;
+                moveResultsTab.Text = "Move Results / Last Attempt Failed";
             }
         }
         finally

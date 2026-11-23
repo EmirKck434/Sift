@@ -20,7 +20,7 @@ public sealed class FileSnapshotService
         using var handle = exclusive ? WindowsFileSafety.OpenExclusiveRead(fullPath) : WindowsFileSafety.OpenFile(fullPath, forMove: false);
         var snapshot = Capture(handle, fullPath, cancellationToken, parents.Last.PhysicalPath);
         if (!WindowsFileSafety.SameParent(snapshot.Identity!.PhysicalPath, parents.Last.PhysicalPath))
-            throw new IOException("Kaynağın fiziksel üst klasörü uyuşmuyor.");
+            throw new IOException("The source file's physical parent folder does not match.");
         parents.Validate();
         return snapshot;
     }
@@ -31,7 +31,7 @@ public sealed class FileSnapshotService
         cancellationToken.ThrowIfCancellationRequested();
         var identity = WindowsFileSafety.Identity(handle, path);
         if (!WindowsFileSafety.SameParent(identity.PhysicalPath, expectedParent))
-            throw new IOException("Dosya okunmadan önce fiziksel üst klasör uyuşmazlığı saptandı.");
+            throw new IOException("A physical parent folder mismatch was detected before reading the file.");
         var before = WindowsFileSafety.Information(handle);
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         var buffer = new byte[81920];
@@ -47,7 +47,7 @@ public sealed class FileSnapshotService
         if (offset != before.Length || before.Length != after.Length || before.Modified.Utc != after.Modified.Utc
             || before.Created.Utc != after.Created.Utc || before.Attributes != after.Attributes
             || identity != WindowsFileSafety.Identity(handle, path))
-            throw new IOException("Dosya okunurken değişti. Önizlemeyi yeniden oluşturun.");
+            throw new IOException("The file changed while it was being read. Generate a new preview.");
         return new FileSnapshot(before.Length, before.Modified.Utc, before.Created.Utc,
             Convert.ToHexString(hash.GetHashAndReset()), before.Attributes, identity);
     }
