@@ -67,6 +67,10 @@ internal static class UiText
     internal const string LastMoveResults = "Last Move Results";
     internal const string PreviewPlan = "Preview Plan";
     internal const string NoFolder = "No folder selected";
+    internal const string AboutSift = "About Sift";
+    internal const string Version = "Version";
+    internal const string Commit = "Commit";
+    internal const string ModifiedBuild = "Modified source build";
 
     // Win32Exception.Message can follow the Windows display language instead of .NET UI culture.
     // Keep the numeric diagnostic and original inner exception; show an English explanation.

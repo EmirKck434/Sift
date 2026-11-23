@@ -22,6 +22,14 @@ dotnet run --project Sift/Sift.csproj --configuration Release --no-build
 Visual Studio ile `Sift.slnx` açılarak Sift başlangıç projesi seçilebilir.
 Derleme öncesinde aynı çıktı klasöründen çalışan Sift uygulamasını kapatın.
 
+## Windows Release
+
+`tools/Publish-Windows.ps1`, yalnızca Sift uygulamasından Windows x64 self-contained
+ZIP ve SHA-256 dosyası üretir. Kullanıcı bilgisayarında .NET kurulumu gerekmez;
+ZIP'in tamamı yerel sabit NTFS diske çıkarılmalıdır. Veriler AppData'da kalır.
+İlk sürüm `0.1.0-beta.1`; temiz Windows çalışma testi yapılmadan doğrulanmış sayılmaz.
+[Paketleme, güncelleme ve izole test yönergeleri](docs/release.md).
+
 ## Test
 
 ```powershell

@@ -20,7 +20,7 @@ public sealed class SettingsControl : UserControl
         layout.Controls.Add(EspressoLayout.Header(UiText.Settings, "Manage background and Windows startup preferences."), 0, 0);
         var card = new EspressoCard { Dock = DockStyle.Fill };
         var viewport = new EspressoScrollViewport();
-        var content = new TableLayoutPanel { AutoSize = true, ColumnCount = 1, RowCount = 6 };
+        var content = new TableLayoutPanel { AutoSize = true, ColumnCount = 1, RowCount = 8 };
         content.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         content.Controls.Add(closeToTray, 0, 0);
         content.Controls.Add(Hint("Closing the window hides Sift while active monitoring continues. To quit, select Exit Sift here or in the tray menu."), 0, 1);
@@ -28,6 +28,13 @@ public sealed class SettingsControl : UserControl
         content.Controls.Add(hidden, 0, 3);
         content.Controls.Add(Hint("Starting with Windows does not start monitoring. Auto Organize is off at each launch; select Start and confirm to enable it."), 0, 4);
         content.Controls.Add(Hint("If Sift moves, its startup entry is not repaired automatically. Review your preference and save again. Unrelated entries are never overwritten."), 0, 5);
+        content.Controls.Add(new Label
+        {
+            Text = UiText.AboutSift, AutoSize = true, Dock = DockStyle.Top,
+            Font = new Font(Font, FontStyle.Bold), ForeColor = EspressoTheme.Text,
+            Margin = new Padding(0, 6, 0, 6)
+        }, 0, 6);
+        content.Controls.Add(Hint(AppVersion.Display), 0, 7);
         content.Layout += (_, _) =>
         {
             foreach (var label in content.Controls.OfType<Label>()) label.MaximumSize = new Size(Math.Max(1, content.Width - label.Margin.Horizontal), 0);
