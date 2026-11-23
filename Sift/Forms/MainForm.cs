@@ -22,6 +22,9 @@ public partial class MainForm : Form
     private readonly bool ownsAutomatic;
     private bool closing, allowStandaloneClose;
     private Task? standaloneExit;
+    private RulesControl rulesControl = null!;
+    private readonly ExitConfirmationGuard exitConfirmation = new();
+    private bool systemShutdownRequested;
     private int scanJobs;
     private EspressoTabControl? navigationTabs;
     private readonly Label lifecycleStatus = new() { Dock = DockStyle.Bottom, AutoSize = true, Visible = false, BackColor = EspressoTheme.Surface, ForeColor = EspressoTheme.Warning, Padding = new Padding(12) };
@@ -30,6 +33,7 @@ public partial class MainForm : Form
 
     public event EventHandler<FormClosingEventArgs>? CloseRequested;
     public event EventHandler? ExitRequested;
+    public bool HasUnsavedRuleChanges => rulesControl.HasUnsavedChanges;
     public bool HasModalInteraction => automaticControl.HasUiOperation || previewControl.IsMoving || !Enabled
         || Application.OpenForms.Cast<Form>().Any(f => f != this && f.Visible && (f.Modal || f.Owner == this));
     public void SelectAutomaticScreen() { if (navigationTabs is not null) navigationTabs.SelectedIndex = 3; }
@@ -43,20 +47,46 @@ public partial class MainForm : Form
         if (e.CloseReason == CloseReason.WindowsShutDown) { RequestShutdown(true); return; }
         if (allowStandaloneClose) return;
         e.Cancel = true;
-        standaloneExit ??= FinishStandaloneExitAsync();
+        if (standaloneExit is not null) return;
+        var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        standaloneExit = completion.Task;
+        _ = FinishStandaloneExitAsync(completion);
     }
-    private async Task FinishStandaloneExitAsync()
+    private async Task FinishStandaloneExitAsync(TaskCompletionSource completion)
     {
         try
         {
+            if (!await ConfirmExitAsync(() => systemShutdownRequested)) return;
             await PrepareForExitAsync();
             if (ownsAutomatic) await automatic.DisposeAsync();
             allowStandaloneClose = true; Close();
         }
         catch (Exception ex) { ShowLifecycleStatus("Unable to exit; waiting for file operations. " + ex.Message); }
+        finally { standaloneExit = null; completion.TrySetResult(); }
+    }
+
+    public async Task<bool> ConfirmExitAsync(Func<bool> systemShutdown)
+    {
+        // A modal editor may still produce an unsaved change when it finishes.
+        // Do not disable controls or begin shutdown until that result and consent are known.
+        while (!systemShutdown() && Application.OpenForms.Cast<Form>().Any(f => f != this && f.Visible && f.Modal))
+        {
+            ShowLifecycleStatus("Finish the open dialog before exiting Sift.");
+            await Task.Delay(40);
+            if (IsDisposed) return false;
+        }
+        if (systemShutdown()) return true;
+        bool approved = exitConfirmation.Confirm(HasUnsavedRuleChanges, () =>
+            AppDialog.Show(this, "You have unsaved rule changes. Exit Sift and discard them?",
+                "Exit Sift", MessageBoxButtons.YesNo, MessageBoxIcon.Warning,
+                MessageBoxDefaultButton.Button2) == DialogResult.Yes);
+        if (systemShutdown()) return true;
+        if (!approved) ShowLifecycleStatus("Exit cancelled. Your unsaved rule changes are still available in Rules.");
+        return approved;
     }
     public void RequestShutdown(bool systemShutdown = false)
     {
+        systemShutdownRequested |= systemShutdown;
         closing = true;
         automatic.RequestShutdown(); coordinator.BeginShutdown();
         scanCancellation?.Cancel(); previewControl.RequestShutdown(systemShutdown);

@@ -114,6 +114,18 @@ public sealed class SiftApplicationContext : ApplicationContext
             if (!systemClosing)
             {
                 ShowWindow();
+                bool approved = await window.ConfirmExitAsync(() => systemClosing);
+                if (!approved && !systemClosing)
+                {
+                    exitTask = null;
+                    completion.TrySetResult();
+                    UpdateTray();
+                    return;
+                }
+            }
+            if (!systemClosing)
+            {
+                ShowWindow();
                 await window.PrepareForExitAsync();
             }
             else
@@ -133,6 +145,7 @@ public sealed class SiftApplicationContext : ApplicationContext
             // Hata halinde zorla Exit/kill yok; dosya sonucu kesinleşmeden süreç sonlandırılmaz.
             completion.TrySetException(ex);
             _ = completion.Task.Exception; // Beklenmeyen UI kapanış hatası gözlemlenir; arka planda yutulmaz.
+            exitTask = null; // A failed attempt must not permanently block an explicit retry.
             if (!systemClosing && !window.IsDisposed) { ShowWindow(); window.ShowLifecycleStatus("Unable to exit safely. Sift remains open; operations will not restart. " + ex.Message); }
         }
     }

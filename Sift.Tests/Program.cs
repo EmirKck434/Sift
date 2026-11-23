@@ -46,6 +46,8 @@ internal static partial class Program
             TestWorkspaceGuards(root);
             TestMatching(root);
             TestJson(root);
+            RulesProtectionTests.Run(Check);
+            ExitConfirmationTests.Run(Check);
             TestMultipleValues(root);
             TestLegacyJson(root);
             TestSorting();

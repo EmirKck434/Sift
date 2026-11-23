@@ -164,7 +164,7 @@ partial class MainForm
         var filesTab = new TabPage(UiText.Files);
         filesTab.Controls.Add(layout);
         var rulesTab = new TabPage(UiText.Rules);
-        var rulesControl = new RulesControl(ruleRepository) { Dock = DockStyle.Fill };
+        rulesControl = new RulesControl(ruleRepository) { Dock = DockStyle.Fill };
         rulesTab.Controls.Add(rulesControl);
         var previewTab = new TabPage(UiText.Preview);
         automaticControl = new AutoOrganizeControl(automatic);

@@ -19,6 +19,8 @@ public sealed class RulesControl : UserControl
     private readonly Button moveUpButton;
     private readonly Button moveDownButton;
     private bool loaded;
+    private bool hasUnsavedChanges;
+    public bool HasUnsavedChanges => hasUnsavedChanges;
     private Guid? selectionToRestore;
     public event EventHandler? RulesChanged;
 
@@ -26,7 +28,7 @@ public sealed class RulesControl : UserControl
 
     public RulesControl(IRuleRepository repository)
     {
-        this.repository = repository;
+        this.repository = repository is JsonRuleRepository json ? json.CreateEditingSession() : repository;
         Font = new Font("Segoe UI", 10F);
         BackColor = EspressoTheme.Background;
         var shell = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(24), ColumnCount = 1, RowCount = 2 };
@@ -105,17 +107,26 @@ public sealed class RulesControl : UserControl
 
     private void LoadRules()
     {
+        if (hasUnsavedChanges && AppDialog.Show(this,
+            "Reload rules from disk and discard the unsaved changes shown here? Choose No to keep them in this window.",
+            "Reload Rules", MessageBoxButtons.YesNo, MessageBoxIcon.Warning,
+            MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
         Guid? selectedId = SelectedRule?.Id;
         try
         {
             rules = repository.Load();
+            hasUnsavedChanges = false;
             loaded = true;
             RefreshGrid(selectedId);
+            status.ForeColor = EspressoTheme.Muted;
         }
         catch (Exception ex) when (IsStorageError(ex))
         {
             loaded = false;
-            status.Text = "Unable to load rules. Correct the file and select Reload. Existing data is preserved.";
+            status.Text = hasUnsavedChanges
+                ? "Reload failed. Unsaved changes remain in this window. Rules are read-only; correct the file and try Reload again."
+                : "Unable to load rules. Correct the file and select Reload. Existing data is preserved.";
+            status.ForeColor = EspressoTheme.Error;
             ShowStorageError(ex);
         }
         UpdateButtons();
@@ -156,11 +167,22 @@ public sealed class RulesControl : UserControl
         try
         {
             repository.Save(next);
+            hasUnsavedChanges = false;
             rules = next;
             RefreshGrid(selectedId);
             RulesChanged?.Invoke(this, EventArgs.Empty);
         }
-        catch (Exception ex) when (IsStorageError(ex)) { ShowStorageError(ex); }
+        catch (Exception ex) when (IsStorageError(ex))
+        {
+            rules = next;
+            hasUnsavedChanges = true;
+            loaded = false;
+            RefreshGrid(selectedId);
+            status.Text = "Not saved — changes are kept in this window. Rules are read-only. Reload requires confirmation to discard these changes.";
+            status.ForeColor = EspressoTheme.Error;
+            ShowStorageError(ex);
+            RulesChanged?.Invoke(this, EventArgs.Empty);
+        }
     }
 
     private void MoveRule(int offset)
@@ -210,8 +232,8 @@ public sealed class RulesControl : UserControl
     {
         string message = ex is JsonException
             ? "The rules JSON file is invalid or damaged. It has not been changed. Correct the file and reload."
-            : "Unable to read or save rules. Check folder permissions and disk access.";
-        if (!Visible) { status.Text = message; status.ForeColor = EspressoTheme.Error; return; }
+            : "Rules could not be saved or read. The file may have changed outside Sift or be inaccessible. No overwrite was attempted after detecting the problem. Check disk access, then select Reload. Unsaved changes remain in this window.";
+        if (!Visible) { status.ForeColor = EspressoTheme.Error; return; }
         Sift.Forms.AppDialog.Show(this, message, "Rule Data Error", MessageBoxButtons.OK, MessageBoxIcon.Warning);
     }
 }

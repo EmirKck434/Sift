@@ -94,6 +94,9 @@ internal static partial class Program
         files.WriteAllText(path, "[{}]");
         Throws<JsonException>(() => repo.Load(), "Invalid entry");
         Throws<ArgumentException>(() => repo.Save([rule, rule]), "Duplicate IDs");
+        Throws<IOException>(() => repo.Save([rule]), "Invalid loaded JSON cannot be overwritten");
+        files.WriteAllText(path, previousJson);
+        repo.Load();
         repo.Save([rule]);
         Check(!files.EnumerateFiles(Path.GetDirectoryName(path)!, "*.tmp").Any(), "No leftover temp file");
         using (var locked = files.OpenExclusiveRead(path))
