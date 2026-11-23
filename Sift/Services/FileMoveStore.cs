@@ -48,20 +48,12 @@ public sealed class FileMoveStore : IFileMoveStore
                             throw new FileNotFoundException("The open source file's physical identity does not match the preview.");
                         var actual = FileSnapshotService.Capture(sourceHandle, source, token, sourceParents.Last.PhysicalPath);
                         if (actual != expected) throw new FileNotFoundException("The source file's identity or contents have changed since the preview.");
-                        if ((actual.Attributes & (FileAttributes.System | FileAttributes.ReadOnly)) != 0)
-                            throw new NotSupportedException("System or read-only source files cannot be moved.");
-                        if (!WindowsFileSafety.SameParent(actual.Identity!.PhysicalPath, sourceParents.Last.PhysicalPath)
-                            || !WindowsFileSafety.IsWithin(actual.Identity.PhysicalPath, selected.Last.PhysicalPath))
-                            throw new NotSupportedException("The source could not be physically verified within the selected folder.");
-                        if (selected.Last.PhysicalPath.Equals(WindowsFileSafety.Volume(actual.Identity.PhysicalPath), StringComparison.Ordinal)
-                            || (targetParents.Missing.Count == 0 && targetParents.Last.PhysicalPath.Equals(
-                                WindowsFileSafety.Volume(targetParents.Last.PhysicalPath), StringComparison.Ordinal)))
-                            throw new NotSupportedException("A physical volume root cannot be used as a source or destination folder.");
                         string target = ProjectedTarget();
-                        if (!WindowsFileSafety.Volume(actual.Identity.PhysicalPath).Equals(WindowsFileSafety.Volume(target), StringComparison.Ordinal))
-                            throw new NotSupportedException("Moves between different physical volumes are not supported.");
-                        RejectProtectedPhysical(actual.Identity.PhysicalPath);
-                        RejectProtectedPhysical(target);
+                        MovePathPolicy.ValidatePhysicalIdentity(actual, selected.Last.PhysicalPath, sourceParents.Last.PhysicalPath, target,
+                            targetParents.Missing.Count == 0 && targetParents.Last.PhysicalPath.Equals(
+                                WindowsFileSafety.Volume(targetParents.Last.PhysicalPath), StringComparison.Ordinal));
+                        MovePathPolicy.RejectProtectedPhysical(actual.Identity!.PhysicalPath);
+                        MovePathPolicy.RejectProtectedPhysical(target);
                         if (GetAttributesIfPresent(destination) is not null)
                             throw new FileNotFoundException("The destination already exists. Nothing was overwritten.");
                     }
@@ -72,43 +64,12 @@ public sealed class FileMoveStore : IFileMoveStore
             catch { sourceParents.Dispose(); throw; }
         }
 
-        private string ProjectedTarget()
-        {
-            string physical = targetParents.Last.PhysicalPath;
-            foreach (string missing in targetParents.Missing) physical += "\\" + Path.GetFileName(missing);
-            return physical + "\\" + Path.GetFileName(destination);
-        }
+        private string ProjectedTarget() => MovePathPolicy.ProjectDestination(targetParents, Path.GetFileName(destination));
 
         public void RequireDestinationPhysicalPath(string expectedPath)
         {
             if (!ProjectedTarget().Equals(expectedPath, StringComparison.Ordinal))
                 throw new IOException("The Undo destination's physical path does not match the original move record.");
-        }
-
-        private static void RejectProtectedPhysical(string physical)
-        {
-            if (physical.Split('\\').Any(part => part.Equals("$Recycle.Bin", StringComparison.OrdinalIgnoreCase)
-                || part.Equals("System Volume Information", StringComparison.OrdinalIgnoreCase)))
-                throw new NotSupportedException("The physical path points to a protected system folder.");
-            // Korunan köklerin kendisi de handle üzerinden çözülür. Çözülemiyorsa taşıma reddedilir.
-            string[] folders =
-            [
-                Environment.GetFolderPath(Environment.SpecialFolder.Windows),
-                Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
-                Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),
-                AppContext.BaseDirectory,
-                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Sift")
-            ];
-            foreach (string folder in folders.Where(p => !string.IsNullOrWhiteSpace(p)).Distinct(StringComparer.OrdinalIgnoreCase))
-            {
-                string canonical = PreviewPathService.NormalizeFolder(folder);
-                using var chain = WindowsFileSafety.LockDirectories(canonical, allowMissing: true);
-                string protectedPath = chain.Last.PhysicalPath;
-                foreach (string missing in chain.Missing) protectedPath += "\\" + Path.GetFileName(missing);
-                if (physical.Equals(protectedPath, StringComparison.OrdinalIgnoreCase)
-                    || physical.StartsWith(protectedPath + "\\", StringComparison.OrdinalIgnoreCase))
-                    throw new NotSupportedException("The physical path points to a protected Windows, program or Sift folder.");
-            }
         }
 
         public void EnsureDestinationFolder(CancellationToken token)

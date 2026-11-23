@@ -190,103 +190,14 @@ public sealed class FileMoveService
         return new FileMoveResult(results, cancellationToken.IsCancellationRequested || authorizationCancelled, stopReason);
     }
 
+    private MovePathPolicy PathPolicy => new(store.GetAttributes, store.IsLocalFixedDrive);
     private (string Source, string Folder, string Destination) ValidatePaths(string sourceFolder, PreviewItem item)
-    {
-        string root = LocalFolder(sourceFolder);
-        if (string.Equals(root, Path.GetPathRoot(root), StringComparison.OrdinalIgnoreCase))
-            throw new MoveRejectedException("A drive root cannot be used as the source. Choose a specific folder.");
-        if (!Path.IsPathFullyQualified(item.SourcePath)) throw new MoveRejectedException("The source path is not fully qualified.");
-        string source = Path.GetFullPath(item.SourcePath);
-        string folder = LocalFolder(item.TargetFolder);
-        if (!PreviewPathService.IsInside(source, root)) throw new MoveRejectedException("The source file is outside the selected folder.");
-        if (string.IsNullOrWhiteSpace(item.FileName) || item.FileName.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0
-            || !string.Equals(Path.GetFileName(source), item.FileName, StringComparison.OrdinalIgnoreCase))
-            throw new MoveRejectedException("The source file name does not match the preview.");
-        // Klasör normalizasyonu dosya adının DOS aygıtı/son nokta gibi belirsizliklerini de reddeder.
-        PreviewPathService.NormalizeFolder(source);
-        string destination = Path.Combine(folder, item.FileName);
-        if (!Path.IsPathFullyQualified(item.DestinationPath)
-            || !string.Equals(destination, Path.GetFullPath(item.DestinationPath), StringComparison.OrdinalIgnoreCase))
-            throw new MoveRejectedException("The destination path does not match the approved folder and file name.");
-        if (string.Equals(source, destination, StringComparison.OrdinalIgnoreCase))
-            throw new MoveRejectedException("Source and destination are the same. The file was not moved.");
-        if (item.RuleId is null || item.RuleId == Guid.Empty || item.SourceSnapshot?.Identity is null)
-            throw new MoveRejectedException("Source verification information is missing from the preview. Generate a new preview.");
-        RejectProtectedPath(source);
-        RejectProtectedPath(folder);
-        if (string.Equals(folder, Path.GetPathRoot(folder), StringComparison.OrdinalIgnoreCase))
-            throw new MoveRejectedException("A drive root cannot be used as the destination folder.");
-        if (source.Contains('~') || folder.Contains('~') || root.Contains('~') || source.Length > 240 || destination.Length > 240)
-            throw new MoveRejectedException("Short-name aliases (~) and paths longer than 240 characters are not supported.");
-        string sourceDrive = Path.GetPathRoot(source)!;
-        string targetDrive = Path.GetPathRoot(destination)!;
-        if (!string.Equals(sourceDrive, targetDrive, StringComparison.OrdinalIgnoreCase) || !store.IsLocalFixedDrive(sourceDrive))
-            throw new MoveRejectedException("Moves are supported only within the same local fixed drive. Network paths, removable drives and cross-drive moves are not supported.");
-        CheckFolderChain(root, requireExisting: true);
-        CheckFolderChain(Path.GetDirectoryName(source)!, requireExisting: true);
-        CheckFolderChain(folder, requireExisting: false);
-        return (source, folder, destination);
-    }
-
-    private static string LocalFolder(string path)
-    {
-        if (string.IsNullOrWhiteSpace(path)) throw new MoveRejectedException("A source or destination folder has not been specified.");
-        if (path.StartsWith(@"\\", StringComparison.Ordinal)) throw new MoveRejectedException("Network and device paths are not supported for moves.");
-        string folder = PreviewPathService.NormalizeFolder(path);
-        if (folder.StartsWith(@"\\", StringComparison.Ordinal)) throw new MoveRejectedException("Network and device paths are not supported for moves.");
-        return folder;
-    }
-
-    internal static void RejectProtectedPath(string path)
-    {
-        string[] protectedFolders =
-        [
-            Environment.GetFolderPath(Environment.SpecialFolder.Windows),
-            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
-            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),
-            Path.GetFullPath(AppContext.BaseDirectory),
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Sift")
-        ];
-        foreach (string candidate in protectedFolders.Where(p => !string.IsNullOrWhiteSpace(p)))
-        {
-            string folder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(candidate));
-            if (string.Equals(path, folder, StringComparison.OrdinalIgnoreCase) || PreviewPathService.IsInside(path, folder))
-                throw new MoveRejectedException("Moves in Windows, program or Sift application/data folders are not allowed.");
-        }
-        if (path.Split(Path.DirectorySeparatorChar).Any(part => part.Equals("$Recycle.Bin", StringComparison.OrdinalIgnoreCase)
-            || part.Equals("System Volume Information", StringComparison.OrdinalIgnoreCase)))
-            throw new MoveRejectedException("The source or destination folder is used by the system and cannot be used.");
-    }
-
-    private void CheckFolderChain(string folder, bool requireExisting)
-    {
-        for (string? current = folder; current is not null; current = Path.GetDirectoryName(current))
-        {
-            var attributes = store.GetAttributes(current);
-            if (attributes is null)
-            {
-                if (requireExisting) throw new MoveRejectedException("The source or destination folder no longer exists.");
-                continue;
-            }
-            if ((attributes & FileAttributes.ReparsePoint) != 0 || (attributes & FileAttributes.Directory) == 0)
-                throw new MoveRejectedException("The folder path contains a link, junction, mount point or an entry that is not a regular folder.");
-        }
-    }
-
-    private void VerifySourceAttributes(string source)
-    {
-        var attributes = store.GetAttributes(source);
-        if (attributes is null) throw new MoveRejectedException("The source file no longer exists.");
-        if ((attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint | FileAttributes.System | FileAttributes.ReadOnly)) != 0)
-            throw new MoveRejectedException("The source is not a regular writable file. Folders, links, system files and read-only files are skipped.");
-    }
-
-    private void EnsureDestinationAbsent(string destination)
-    {
-        if (store.GetAttributes(destination) is not null)
-            throw new MoveRejectedException("A file or folder with this name already exists at the destination. Nothing was overwritten.");
-    }
-
+        => PathPolicy.ValidatePaths(sourceFolder, item);
+    private static string LocalFolder(string path) => MovePathPolicy.LocalFolder(path);
+    internal static void RejectProtectedPath(string path) => MovePathPolicy.RejectProtectedPath(path);
+    private void CheckFolderChain(string folder, bool requireExisting) => PathPolicy.CheckFolderChain(folder, requireExisting);
+    private void VerifySourceAttributes(string source) => PathPolicy.VerifySourceAttributes(source);
+    private void EnsureDestinationAbsent(string destination) => PathPolicy.EnsureDestinationAbsent(destination);
     private static string PathKey(string path)
     {
         try { return Path.GetFullPath(path); }

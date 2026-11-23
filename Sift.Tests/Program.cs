@@ -49,6 +49,7 @@ internal static partial class Program
             RulesProtectionTests.Run(Check);
             ExitConfirmationTests.Run(Check);
             MoveResultReliabilityTests.Run(Check);
+            MovePathPolicyTests.Run(Check);
             TestMultipleValues(root);
             TestLegacyJson(root);
             TestSorting();

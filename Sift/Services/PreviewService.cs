@@ -9,9 +9,14 @@ public sealed class PreviewService
     private readonly FileListingService listingService;
     private readonly RuleMatchingService matchingService = new();
     private readonly FileSnapshotService snapshots = new();
+    private readonly MovePathPolicy movePolicy;
 
     public PreviewService(FileListingService? listingService = null)
-        => this.listingService = listingService ?? new FileListingService();
+    {
+        this.listingService = listingService ?? new FileListingService();
+        var metadata = new FileMoveStore();
+        movePolicy = new(metadata.GetAttributes, metadata.IsLocalFixedDrive);
+    }
 
     public PreviewResult Create(string sourceFolder, ScanOptions options, IReadOnlyList<OrganizationRule> rules, CancellationToken cancellationToken = default)
     {
@@ -89,12 +94,21 @@ public sealed class PreviewService
                 if (snapshot is not null && (snapshot.Length != file.SizeInBytes
                     || snapshot.LastWriteTimeUtc != file.LastModified.ToUniversalTime()))
                     throw new IOException("The file changed while generating the preview. Generate it again.");
+                if (snapshot is not null)
+                {
+                    var candidate = item with { SourceSnapshot = snapshot };
+                    movePolicy.ValidatePaths(sourceRoot, candidate);
+                    movePolicy.VerifySourceAttributes(source);
+                    movePolicy.CheckPreviewPhysicalPaths(sourceRoot, candidate, cancellationToken);
+                    // The target may have appeared while physical checks were running.
+                    exists = PreviewPathService.GetAttributesIfPresent(destination) is not null;
+                }
                 items.Add(item with
                 {
                     SourceSnapshot = snapshot,
                     Status = exists ? PreviewStatus.Conflict : PreviewStatus.Planned,
                     Detail = exists ? "A file or folder with this name already exists at the destination. It will not be overwritten."
-                        : "Preview only. The file has not moved and the destination folder has not been created."
+                        : "Preview only: current safety checks passed. No file moved or folder was created. Move will check again; this is not a guarantee."
                 });
             }
             catch (Exception ex) when (IsPathError(ex))
