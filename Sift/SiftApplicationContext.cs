@@ -18,6 +18,10 @@ public sealed class SiftApplicationContext : ApplicationContext
     private readonly Icon windowIcon;
     private Task? exitTask;
     private bool finalClose, disposed, trayCommandBusy;
+    private bool startupHidePending;
+    private Task? bootstrapTask;
+    private System.Windows.Forms.Timer? bootstrapTimer;
+    private bool bootstrapApplied;
     private volatile bool systemClosing;
     private AutomaticState lastState;
 
@@ -46,11 +50,36 @@ public sealed class SiftApplicationContext : ApplicationContext
         SystemEvents.SessionEnding += OnSessionEnding;
         Application.ThreadException += OnThreadException;
         tray.TryShow(); UpdateTray();
-        if (startupLaunch && settings.Current.StartHidden && settings.Current.CloseToTray && tray.IsAvailable)
-            HideWindow();
-        else ShowWindow();
+        startupHidePending = startupLaunch;
+        bootstrapTask = settings.InitializeAsync();
+        bootstrapTimer = new System.Windows.Forms.Timer { Interval = 50 };
+        bootstrapTimer.Tick += (_, _) => ApplyBootstrapResult();
+        bootstrapTimer.Start();
+        if (!startupLaunch) ShowWindow(false);
+        else window.ShowLifecycleStatus("Loading settings...");
         if (settings.Error is not null) window.ShowLifecycleStatus(settings.Error);
         else if (!tray.IsAvailable) window.ShowLifecycleStatus("The tray icon is unavailable. The window will stay accessible; closing it will exit Sift safely.");
+    }
+    private void ApplyBootstrapResult()
+    {
+        if (disposed || window.IsDisposed || bootstrapApplied || bootstrapTask is null || !bootstrapTask.IsCompleted || exitTask is not null) return;
+        bootstrapApplied = true;
+        bootstrapTimer?.Stop();
+        if (settings.Error is not null || !settings.IsInitialized)
+        {
+            startupHidePending = false;
+            ShowWindow(false);
+            window.ShowLifecycleStatus(settings.Error ?? "Settings could not be loaded.");
+            UpdateTray();
+            return;
+        }
+        if (startupHidePending)
+        {
+            startupHidePending = false;
+            if (settings.Current.StartHidden && settings.Current.CloseToTray && tray.IsAvailable) HideWindow();
+            else ShowWindow(false);
+        }
+        UpdateTray();
     }
     private void Post(Action action)
     {
@@ -58,9 +87,11 @@ public sealed class SiftApplicationContext : ApplicationContext
         try { dispatcher.BeginInvoke((Action)(() => { if (!disposed) action(); })); }
         catch (InvalidOperationException) { }
     }
-    private void ShowWindow()
+    private void ShowWindow() => ShowWindow(true);
+    private void ShowWindow(bool userInitiated)
     {
         if (disposed || finalClose || window.IsDisposed) return;
+        if (userInitiated) startupHidePending = false;
         window.ShowInTaskbar = true;
         window.Show();
         if (window.WindowState == FormWindowState.Minimized) window.WindowState = FormWindowState.Normal;
@@ -69,7 +100,7 @@ public sealed class SiftApplicationContext : ApplicationContext
     }
     private void HideWindow()
     {
-        if (!tray.IsAvailable || exitTask is not null || window.HasModalInteraction) { ShowWindow(); return; }
+        if (!settings.IsInitialized || !tray.IsAvailable || exitTask is not null || window.HasModalInteraction) { ShowWindow(); return; }
         // Hide görev çubuğundan da kaldırır; ShowInTaskbar değiştirilerek handle
         // yeniden oluşturulmaz. Görünümler ve olay bağlantıları aynı kalır.
         window.Hide();
@@ -79,6 +110,8 @@ public sealed class SiftApplicationContext : ApplicationContext
     private void OnCloseRequested(object? sender, FormClosingEventArgs e)
     {
         if (finalClose) return;
+        if (!settings.IsInitialized && e.CloseReason == CloseReason.UserClosing)
+        { e.Cancel = true; RequestExit(); return; }
         var intent = AppLifecyclePolicy.Decide(e.CloseReason, settings.Current.CloseToTray, tray.IsAvailable, window.HasModalInteraction, exitTask is not null);
         if (intent == AppCloseIntent.SystemShutdown)
         {
@@ -214,6 +247,7 @@ public sealed class SiftApplicationContext : ApplicationContext
         if (disposing && !disposed)
         {
             disposed = true;
+            bootstrapTimer?.Stop(); bootstrapTimer?.Dispose(); bootstrapTimer = null;
             SystemEvents.SessionEnding -= OnSessionEnding; Application.ThreadException -= OnThreadException;
             automatic.ProgressChanged -= OnProgress; settings.Changed -= OnSettingsChanged;
             automatic.RequestShutdown(); tray.Dispose(); window.Dispose(); dispatcher.Dispose(); windowIcon.Dispose(); icon.Dispose();

@@ -15,7 +15,7 @@ internal static class SettingsResponsivenessTests
         await TestNotificationIsolation(check);
         await TestDispatchRecovery(check);
         await TestExitDrainBoundary(check);
-        TestStartupStatusAccess(check);
+        await TestStartupStatusAccess(check);
     }
 
     private static async Task TestSaveAndTraySerialization(Action<bool, string> check)
@@ -24,6 +24,7 @@ internal static class SettingsResponsivenessTests
         var startupStore = new MemoryStartupStore();
         var startup = new WindowsStartupService(startupStore, () => Path.Combine(Path.GetTempPath(), "Sift.exe"));
         var service = new AppSettingsService(repository, startup);
+        await service.InitializeAsync();
         repository.Delay = true;
         Task<SettingsWriteResult> first = service.SavePreferencesAsync(true, true, false);
         Task<SettingsWriteResult> duplicate = service.SavePreferencesAsync(false, false, false);
@@ -50,6 +51,7 @@ internal static class SettingsResponsivenessTests
         var firstFailureRepo = new RecordingRepository(new AppSettings()) { FailAtSave = 1 };
         var firstStore = new MemoryStartupStore();
         var firstService = new AppSettingsService(firstFailureRepo, new WindowsStartupService(firstStore, () => Path.Combine(Path.GetTempPath(), "Sift.exe")));
+        await firstService.InitializeAsync();
         var first = await firstService.SavePreferencesAsync(true, true, false);
         check(first.Status == SettingsWriteStatus.Uncertain && firstStore.Writes == 0, "First JSON failure prevents registry changes");
         check(firstService.IsReadOnly, "First JSON failure enters read-only protection");
@@ -57,6 +59,7 @@ internal static class SettingsResponsivenessTests
         var registryFailureRepo = new RecordingRepository(new AppSettings());
         var registryStore = new MemoryStartupStore { Fail = true };
         var registryService = new AppSettingsService(registryFailureRepo, new WindowsStartupService(registryStore, () => Path.Combine(Path.GetTempPath(), "Sift.exe")));
+        await registryService.InitializeAsync();
         var registry = await registryService.SavePreferencesAsync(true, true, false);
         check(registry.Status == SettingsWriteStatus.Uncertain && registryStore.Writes == 1, "Registry failure is not reported as success");
         check(registryService.IsReadOnly, "Registry failure enters read-only protection");
@@ -66,6 +69,7 @@ internal static class SettingsResponsivenessTests
         var finalFailureRepo = new RecordingRepository(new AppSettings()) { FailAtSave = 2 };
         var finalStore = new MemoryStartupStore();
         var finalService = new AppSettingsService(finalFailureRepo, new WindowsStartupService(finalStore, () => Path.Combine(Path.GetTempPath(), "Sift.exe")));
+        await finalService.InitializeAsync();
         var final = await finalService.SavePreferencesAsync(true, true, false);
         check(final.Status == SettingsWriteStatus.Uncertain && finalStore.Value is not null, "Registry side effect plus final JSON failure is uncertain");
         check(finalService.IsReadOnly, "Partial persistence keeps the service read-only");
@@ -75,6 +79,7 @@ internal static class SettingsResponsivenessTests
     {
         var repository = new RecordingRepository(new AppSettings());
         var service = new AppSettingsService(repository, new WindowsStartupService(new MemoryStartupStore(), () => Path.Combine(Path.GetTempPath(), "Sift.exe")));
+        await service.InitializeAsync();
         bool secondCalled = false;
         service.Changed += (_, _) => throw new InvalidOperationException("subscriber failure");
         service.Changed += (_, _) => secondCalled = true;
@@ -89,6 +94,7 @@ internal static class SettingsResponsivenessTests
     {
         var throwing = new RecordingRepository(new AppSettings());
         var throwingService = new AppSettingsService(throwing, new WindowsStartupService(new MemoryStartupStore(), () => Path.Combine(Path.GetTempPath(), "Sift.exe")));
+        await throwingService.InitializeAsync();
         throwingService.AttachOwnerContext(new ThrowingContext());
         var result = await throwingService.SavePreferencesAsync(true, false, false);
         check(result.Succeeded && !throwingService.IsWriting, "Post exception does not leave settings busy");
@@ -98,6 +104,7 @@ internal static class SettingsResponsivenessTests
 
         var dropped = new RecordingRepository(new AppSettings());
         var droppedService = new AppSettingsService(dropped, new WindowsStartupService(new MemoryStartupStore(), () => Path.Combine(Path.GetTempPath(), "Sift.exe")));
+        await droppedService.InitializeAsync();
         droppedService.AttachOwnerContext(new DroppingContext());
         var droppedResult = await droppedService.SavePreferencesAsync(true, false, false);
         check(droppedResult.Succeeded && !droppedService.IsWriting, "Dropped callback does not change worker completion");
@@ -108,6 +115,7 @@ internal static class SettingsResponsivenessTests
     {
         var repository = new RecordingRepository(new AppSettings()) { Delay = true };
         var service = new AppSettingsService(repository, new WindowsStartupService(new MemoryStartupStore(), () => Path.Combine(Path.GetTempPath(), "Sift.exe")));
+        await service.InitializeAsync();
         var save = service.SavePreferencesAsync(true, false, false);
         var drain = service.WaitForIdleAsync();
         check(!drain.IsCompleted, "Settings drain waits for the active worker");
@@ -122,12 +130,12 @@ internal static class SettingsResponsivenessTests
             "Cancelled exit reopens settings admission");
     }
 
-    private static void TestStartupStatusAccess(Action<bool, string> check)
+    private static async Task TestStartupStatusAccess(Action<bool, string> check)
     {
-        using var context = new Control(); context.CreateControl();
         var store = new ThreadRecordingStartupStore();
         var service = new AppSettingsService(new RecordingRepository(new AppSettings()),
             new WindowsStartupService(store, () => Path.Combine(Path.GetTempPath(), "Sift.exe")));
+        await service.InitializeAsync();
         using var settings = new SettingsControl(service);
         var render = typeof(SettingsControl).GetMethod("Render", BindingFlags.Instance | BindingFlags.NonPublic)!;
         render.Invoke(settings, null);

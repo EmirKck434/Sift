@@ -38,6 +38,7 @@ internal static partial class Program
         Check(files.ReadAllText(broken) == "{broken", "Original corrupt bytes retained");
         var fake = new FakeStartupStore();
         var readOnly = new AppSettingsService(Preferences(broken), new(fake, () => Path.Combine(root, "Sift.exe")));
+        readOnly.InitializeAsync().GetAwaiter().GetResult();
         Check(readOnly.IsReadOnly && !readOnly.Current.CloseToTray && !readOnly.Current.StartWithWindows, "Corrupt settings fail closed");
         Throws<IOException>(() => readOnly.SavePreferences(true, true, true), "Read-only settings block registry changes");
         Check(fake.Writes == 0, "Corrupt settings cause zero startup writes");
@@ -56,6 +57,7 @@ internal static partial class Program
         var fake = new FakeStartupStore();
         var startup = new WindowsStartupService(fake, () => executable);
         var service = new AppSettingsService(Preferences(path), startup);
+        service.InitializeAsync().GetAwaiter().GetResult();
         Check(fake.Writes == 0, "Reading preferences/startup status does not register startup");
         service.SavePreferences(true, true, true);
         Check(fake.Value == "\"" + executable + "\" --startup" && service.Current.StartHidden, "Quoted owned startup command registered after explicit Save");
@@ -78,13 +80,16 @@ internal static partial class Program
             var failing = new FakeStartupStore { Fail = true, FailAfterWrite = afterWrite };
             var registration = new WindowsStartupService(failing, () => executable);
             var settings = new AppSettingsService(Preferences(failurePath), registration);
+            settings.InitializeAsync().GetAwaiter().GetResult();
             Throws<IOException>(() => settings.SavePreferences(true, true, false), "Startup failure surfaces to UI");
             Check(settings.IsReadOnly && Preferences(failurePath).Load().PendingStartupCommand == registration.Command(), "Interrupted registry operation retains intent receipt");
             failing.Fail = false; writes = failing.Writes;
             var reopened = new AppSettingsService(Preferences(failurePath), registration);
+            reopened.InitializeAsync().GetAwaiter().GetResult();
             Check(failing.Writes == writes, "Restart never silently repairs registry");
-            reopened.SavePreferences(false, false, false);
-            Check(failing.Value is null, "Explicit recovery can remove own pending command only");
+            Check(reopened.IsReadOnly && reopened.InitializationState == SettingsInitializationState.Uncertain,
+                "Restart keeps incomplete startup intent read-only for explicit review");
+            Check(failing.Value is not null, "Restart never silently changes pending startup registration");
         }
     }
     private static async Task TestBackgroundShutdown(string root)

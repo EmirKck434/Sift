@@ -68,16 +68,17 @@ public sealed class SettingsControl : UserControl
         }
         finally { saving = false; SetBusy(false); if (saved || settings.IsReadOnly) Render(); else UpdateHidden(); }
     }
-    private void SetBusy(bool busy) { save.Enabled = !busy && !settings.IsReadOnly; closeToTray.Enabled = startup.Enabled = !busy && !settings.IsReadOnly; UpdateHidden(); }
-    private void UpdateHidden() { hidden.Enabled = !saving && closeToTray.Checked && startup.Checked && !settings.IsReadOnly; if (!hidden.Enabled && !saving) hidden.Checked = false; }
+    private void SetBusy(bool busy) { save.Enabled = !busy && settings.IsInitialized && !settings.IsReadOnly; closeToTray.Enabled = startup.Enabled = !busy && settings.IsInitialized && !settings.IsReadOnly; UpdateHidden(); }
+    private void UpdateHidden() { hidden.Enabled = !saving && settings.IsInitialized && closeToTray.Checked && startup.Checked && !settings.IsReadOnly; if (!hidden.Enabled && !saving && settings.IsInitialized) hidden.Checked = false; }
     private void OnSettingsChanged(object? sender, EventArgs e) => Render();
     private void Render()
     {
-        if (!saving) { closeToTray.Checked = settings.Current.CloseToTray; startup.Checked = settings.Current.StartWithWindows; hidden.Checked = settings.Current.StartHidden; }
-        closeToTray.Enabled = startup.Enabled = save.Enabled = !settings.IsReadOnly && !saving;
+        if (!saving && settings.IsInitialized) { closeToTray.Checked = settings.Current.CloseToTray; startup.Checked = settings.Current.StartWithWindows; hidden.Checked = settings.Current.StartHidden; }
+        closeToTray.Enabled = startup.Enabled = save.Enabled = settings.IsInitialized && !settings.IsReadOnly && !saving;
         UpdateHidden();
         if (settings.Error is not null) { status.Text = settings.Error; status.ForeColor = EspressoTheme.Error; }
-        else if (status.Text.Length == 0) status.Text = settings.StartupStatus();
+        else if (!settings.IsInitialized) { status.Text = settings.IsInitializing ? "Loading settings..." : "Settings could not be loaded."; status.ForeColor = EspressoTheme.Muted; }
+        else if (status.Text.Length == 0) { status.Text = settings.StartupStatusText; status.ForeColor = EspressoTheme.Muted; }
     }
     protected override void Dispose(bool disposing) { if (disposing) settings.Changed -= OnSettingsChanged; base.Dispose(disposing); }
 }

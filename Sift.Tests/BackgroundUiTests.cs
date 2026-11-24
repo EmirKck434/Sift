@@ -13,6 +13,7 @@ internal static partial class Program
         var registration = new FakeStartupStore();
         var preferences = new AppSettingsService(Preferences(Path.Combine(folder, "settings.json")),
             new WindowsStartupService(registration, () => Path.Combine(root, "Sift.exe")));
+        preferences.InitializeAsync().GetAwaiter().GetResult();
         using var form = new Form { Size = new Size(850, 650) };
         var settings = new SettingsControl(preferences); form.Controls.Add(settings);
         form.Show(); Application.DoEvents();
