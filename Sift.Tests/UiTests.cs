@@ -73,7 +73,7 @@ internal static partial class Program
         host.Controls.Add(control);
         host.CreateControl();
         control.CreateControl();
-        Invoke(control, "LoadRules");
+        WaitForRulesLoad(control);
         var grid = Field<DataGridView>(control, "grid");
         Check(grid.Rows.Count == 1, "Rules grid loads JSON");
         grid.CurrentCell = grid.Rows[0].Cells[1];
@@ -115,6 +115,13 @@ internal static partial class Program
         Check(Field<Label>(form, "statusLabel").Text.Contains("5"), "Total count shown");
         form.Size = new Size(800, 550);
         Check(form.Controls[0].Dock == DockStyle.Fill, "Tabs fill resized window");
+    }
+
+    private static void WaitForRulesLoad(RulesControl control)
+    {
+        var loading = (Task)Invoke(control, "LoadRules")!;
+        PumpUntil(() => loading.IsCompleted);
+        loading.GetAwaiter().GetResult();
     }
 
     private static void PumpUntil(Func<bool> finished)
@@ -264,7 +271,7 @@ internal static partial class Program
         control.CreateControl();
         int changes = 0;
         control.RulesChanged += (_, _) => changes++;
-        Invoke(control, "LoadRules");
+        WaitForRulesLoad(control);
         var grid = Field<DataGridView>(control, "grid");
         grid.CurrentCell = grid.Rows[1].Cells[2];
         Check(Field<Button>(control, "moveUpButton").Enabled && !Field<Button>(control, "moveDownButton").Enabled, "Priority boundary buttons");
@@ -277,7 +284,7 @@ internal static partial class Program
         Invoke(control, "MoveRule", 1);
         Check(repo.Load().Count == 2, "Out-of-bounds move preserves rules");
         using var secondControl = new RulesControl(repo);
-        Invoke(secondControl, "LoadRules");
+        WaitForRulesLoad(secondControl);
         Check(Field<List<OrganizationRule>>(secondControl, "rules").Select(r => r.Id).SequenceEqual([first.Id, second.Id]), "New rules control uses stored priority");
 
         var repeatedRepo = files.RuleRepository(Path.Combine(root, "priority-repeat.json"));
@@ -289,7 +296,7 @@ internal static partial class Program
         repeatedHost.Controls.Add(repeatedControl);
         repeatedHost.CreateControl();
         repeatedControl.CreateControl();
-        Invoke(repeatedControl, "LoadRules");
+        WaitForRulesLoad(repeatedControl);
         var repeatedGrid = Field<DataGridView>(repeatedControl, "grid");
         var up = Field<Button>(repeatedControl, "moveUpButton");
         var down = Field<Button>(repeatedControl, "moveDownButton");
@@ -325,7 +332,7 @@ internal static partial class Program
         Check(!down.Enabled && up.Enabled, "Bottom boundary disables only downward movement");
         Invoke(repeatedControl, "MoveRule", 1);
         CheckMovedSelection(2);
-        Invoke(repeatedControl, "LoadRules");
+        WaitForRulesLoad(repeatedControl);
         CheckMovedSelection(2);
         Check(repeatedRepo.Load().Select(r => r.Id).SequenceEqual([first.Id, second.Id, third.Id]),
             "Reload retains selection and stored priority after repeated downward movement");

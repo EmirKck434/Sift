@@ -67,27 +67,43 @@ public partial class MainForm : Form
 
     public async Task<bool> ConfirmExitAsync(Func<bool> systemShutdown)
     {
-        // A modal editor may still produce an unsaved change when it finishes.
-        // Do not disable controls or begin shutdown until that result and consent are known.
-        while (!systemShutdown() && Application.OpenForms.Cast<Form>().Any(f => f != this && f.Visible && f.Modal))
+        rulesControl.SuspendCommandsForExit();
+        bool approved = false;
+        try
         {
-            ShowLifecycleStatus("Finish the open dialog before exiting Sift.");
-            await Task.Delay(40);
-            if (IsDisposed) return false;
+            if (rulesControl.IsLoading) ShowLifecycleStatus("Waiting for rules to finish loading before exiting Sift…");
+            await rulesControl.WaitForIdleAsync();
+            if (IsDisposed || Disposing) return false;
+            rulesControl.SynchronizeLoadStatus();
+            // A modal editor may still produce an unsaved change when it finishes.
+            // Do not disable controls or begin shutdown until that result and consent are known.
+            while (!systemShutdown() && Application.OpenForms.Cast<Form>().Any(f => f != this && f.Visible && f.Modal))
+            {
+                ShowLifecycleStatus("Finish the open dialog before exiting Sift.");
+                await Task.Delay(40);
+                if (IsDisposed) return false;
+            }
+            if (systemShutdown()) { approved = true; return true; }
+            approved = exitConfirmation.Confirm(HasUnsavedRuleChanges, () =>
+                AppDialog.Show(this, "You have unsaved rule changes. Exit Sift and discard them?",
+                    "Exit Sift", MessageBoxButtons.YesNo, MessageBoxIcon.Warning,
+                    MessageBoxDefaultButton.Button2) == DialogResult.Yes);
+            if (systemShutdown()) { approved = true; return true; }
+            if (!approved) ShowLifecycleStatus("Exit cancelled. Your unsaved rule changes are still available in Rules.");
+            return approved;
         }
-        if (systemShutdown()) return true;
-        bool approved = exitConfirmation.Confirm(HasUnsavedRuleChanges, () =>
-            AppDialog.Show(this, "You have unsaved rule changes. Exit Sift and discard them?",
-                "Exit Sift", MessageBoxButtons.YesNo, MessageBoxIcon.Warning,
-                MessageBoxDefaultButton.Button2) == DialogResult.Yes);
-        if (systemShutdown()) return true;
-        if (!approved) ShowLifecycleStatus("Exit cancelled. Your unsaved rule changes are still available in Rules.");
-        return approved;
+        finally
+        {
+            if (!approved && !closing && !IsDisposed && !Disposing)
+                rulesControl.ResumeAfterCancelledExit();
+        }
     }
+    public Task WaitForRulesIdleAsync() => rulesControl.WaitForIdleAsync();
     public void RequestShutdown(bool systemShutdown = false)
     {
         systemShutdownRequested |= systemShutdown;
         closing = true;
+        rulesControl.RequestShutdown();
         automatic.RequestShutdown(); coordinator.BeginShutdown();
         scanCancellation?.Cancel(); previewControl.RequestShutdown(systemShutdown);
         foreach (var history in OwnedForms.OfType<FileHistoryForm>()) history.RequestShutdown(systemShutdown);
@@ -101,6 +117,7 @@ public partial class MainForm : Form
     {
         RequestShutdown();
         await automatic.StopAsync("Exiting Sift; pending tasks have been cancelled.");
+        await rulesControl.WaitForIdleAsync();
         foreach (var history in OwnedForms.OfType<FileHistoryForm>().ToArray())
         { await history.WaitForIdleAsync(); history.Close(); }
         // Diğer modal düzenleme pencereleri dosya taşımaz. Açık modal pencere

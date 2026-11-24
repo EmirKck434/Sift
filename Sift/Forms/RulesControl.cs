@@ -9,6 +9,9 @@ namespace Sift.Forms;
 public sealed class RulesControl : UserControl
 {
     private readonly IRuleRepository repository;
+    private readonly RulesLoadOperation loadOperation;
+    private readonly System.Windows.Forms.Timer loadStatusTimer = new() { Interval = 100 };
+    private bool dispatchFailureShown;
     private List<OrganizationRule> rules = [];
     private readonly DataGridView grid;
     private readonly Label status;
@@ -18,9 +21,12 @@ public sealed class RulesControl : UserControl
     private readonly Button toggleButton;
     private readonly Button moveUpButton;
     private readonly Button moveDownButton;
+    private readonly Button reload;
+    private bool ruleDialogActive;
     private bool loaded;
     private bool hasUnsavedChanges;
     public bool HasUnsavedChanges => hasUnsavedChanges;
+    public bool IsLoading => loadOperation.IsLoading;
     private Guid? selectionToRestore;
     public event EventHandler? RulesChanged;
 
@@ -29,6 +35,8 @@ public sealed class RulesControl : UserControl
     public RulesControl(IRuleRepository repository)
     {
         this.repository = repository is JsonRuleRepository json ? json.CreateEditingSession() : repository;
+        loadOperation = new(this.repository);
+        loadStatusTimer.Tick += (_, _) => SynchronizeLoadStatus();
         Font = new Font("Segoe UI", 10F);
         BackColor = EspressoTheme.Background;
         var shell = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(24), ColumnCount = 1, RowCount = 2 };
@@ -51,7 +59,7 @@ public sealed class RulesControl : UserControl
         toggleButton = new EspressoButton { Text = "Enable / Disable", AutoSize = true };
         moveUpButton = new EspressoButton { Text = "Up ▲", AutoSize = true };
         moveDownButton = new EspressoButton { Text = "Down ▼", AutoSize = true };
-        var reload = new EspressoButton { Text = UiText.Reload, AutoSize = true };
+        reload = new EspressoButton { Text = UiText.Reload, AutoSize = true };
         toolbar.Controls.AddRange([addButton, editButton, deleteButton, toggleButton, moveUpButton, moveDownButton, reload]);
         layout.Controls.Add(toolbar, 0, 1);
         grid = new DataGridView
@@ -86,8 +94,8 @@ public sealed class RulesControl : UserControl
         toggleButton.Click += (_, _) => ToggleRule();
         moveUpButton.Click += (_, _) => MoveRule(-1);
         moveDownButton.Click += (_, _) => MoveRule(1);
-        reload.Click += (_, _) => LoadRules();
-        Load += (_, _) => LoadRules();
+        reload.Click += async (_, _) => await LoadRules();
+        Load += async (_, _) => await LoadRules();
         UpdateButtons();
         EspressoTheme.Apply(this);
         EspressoTheme.StyleButton(addButton, primary: true);
@@ -95,66 +103,147 @@ public sealed class RulesControl : UserControl
     }
 
     private OrganizationRule? SelectedRule => grid.CurrentRow?.DataBoundItem as OrganizationRule;
+    private bool CanUseUi => !IsDisposed && !Disposing && !loadOperation.IsShuttingDown;
+    private bool CanAcceptCommands => CanUseUi && loadOperation.AcceptsCommands && !ruleDialogActive;
+    private bool CanReload => CanUseUi && loadOperation.CanLoad && !ruleDialogActive;
+
+    public void SuspendCommandsForExit() { loadOperation.SuspendForExit(); if (CanUseUi) UpdateButtons(); }
+    public void ResumeAfterCancelledExit() { loadOperation.ResumeAfterCancelledExit(); if (CanUseUi) UpdateButtons(); }
+    public Task WaitForIdleAsync() => loadOperation.WaitForIdleAsync();
+    public void RequestShutdown() => loadOperation.RequestShutdown();
+
+    // UI timer/Exit call this on the owner thread; the worker never touches controls.
+    public void SynchronizeLoadStatus()
+    {
+        if (!CanUseUi) return;
+        if (loadOperation.State == RulesLoadState.UiUpdateFailed && !IsLoading)
+        {
+            loaded = false;
+            status.Text = "Rules could not be safely displayed. Editing is disabled. Reload to reconcile the file. Unsaved changes remain in this window; you can still exit Sift.";
+            status.ForeColor = EspressoTheme.Error;
+            UpdateButtons();
+            if (!dispatchFailureShown)
+            {
+                dispatchFailureShown = true;
+                RulesChanged?.Invoke(this, EventArgs.Empty);
+            }
+        }
+        if (!IsLoading)
+        {
+            UpdateButtons();
+            loadStatusTimer.Stop();
+        }
+    }
 
     private void UpdateButtons()
     {
-        addButton.Enabled = loaded;
-        editButton.Enabled = deleteButton.Enabled = toggleButton.Enabled = loaded && SelectedRule is not null;
+        if (!CanUseUi) return;
+        grid.Enabled = CanAcceptCommands && loaded;
+        reload.Enabled = CanReload;
+        addButton.Enabled = CanAcceptCommands && loaded;
+        editButton.Enabled = deleteButton.Enabled = toggleButton.Enabled = CanAcceptCommands && loaded && SelectedRule is not null;
         int index = SelectedRule is { } selected ? rules.FindIndex(r => r.Id == selected.Id) : -1;
-        moveUpButton.Enabled = loaded && index > 0;
-        moveDownButton.Enabled = loaded && index >= 0 && index < rules.Count - 1;
+        moveUpButton.Enabled = CanAcceptCommands && loaded && index > 0;
+        moveDownButton.Enabled = CanAcceptCommands && loaded && index >= 0 && index < rules.Count - 1;
     }
 
-    private void LoadRules()
+    private Task LoadRules()
     {
-        if (hasUnsavedChanges && AppDialog.Show(this,
+        if (!CanReload) return loadOperation.WaitForIdleAsync();
+        Guid? selectedId = SelectedRule?.Id;
+        bool attempted = false;
+        var loading = loadOperation.StartAsync(
+            () => !hasUnsavedChanges || AppDialog.Show(this,
             "Reload rules from disk and discard the unsaved changes shown here? Choose No to keep them in this window.",
             "Reload Rules", MessageBoxButtons.YesNo, MessageBoxIcon.Warning,
-            MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
-        Guid? selectedId = SelectedRule?.Id;
-        try
-        {
-            rules = repository.Load();
-            hasUnsavedChanges = false;
-            loaded = true;
-            RefreshGrid(selectedId);
-            status.ForeColor = EspressoTheme.Muted;
-        }
-        catch (Exception ex) when (IsStorageError(ex))
-        {
-            loaded = false;
-            status.Text = hasUnsavedChanges
-                ? "Reload failed. Unsaved changes remain in this window. Rules are read-only; correct the file and try Reload again."
-                : "Unable to load rules. Correct the file and select Reload. Existing data is preserved.";
-            status.ForeColor = EspressoTheme.Error;
-            ShowStorageError(ex);
-        }
-        UpdateButtons();
-        RulesChanged?.Invoke(this, EventArgs.Empty);
+            MessageBoxDefaultButton.Button2) == DialogResult.Yes,
+            () =>
+            {
+                attempted = true;
+                dispatchFailureShown = false;
+                loadStatusTimer.Start();
+                UpdateButtons();
+                status.Text = "Loading rules… Please wait.";
+                status.ForeColor = EspressoTheme.Muted;
+            },
+            loadedRules =>
+            {
+                if (!CanUseUi) return;
+                var previousRules = rules;
+                bool previousUnsaved = hasUnsavedChanges;
+                try
+                {
+                    rules = loadedRules;
+                    loaded = true;
+                    RefreshGrid(selectedId);
+                    status.ForeColor = EspressoTheme.Muted;
+                    hasUnsavedChanges = false;
+                }
+                catch
+                {
+                    // Binding can fail after repository.Load advanced its expected disk version.
+                    // Preserve the draft; the operation's UI-failure barrier blocks all writes.
+                    rules = previousRules;
+                    hasUnsavedChanges = previousUnsaved;
+                    loaded = false;
+                    throw;
+                }
+            },
+            ex =>
+            {
+                if (!CanUseUi) return;
+                loaded = false;
+                status.Text = hasUnsavedChanges
+                    ? "Reload failed. Unsaved changes remain in this window. Rules are read-only; correct the file and try Reload again."
+                    : "Unable to load rules. Correct the file and select Reload. Existing data is preserved.";
+                status.ForeColor = EspressoTheme.Error;
+                ShowStorageError(ex);
+            },
+            () =>
+            {
+                if (!CanUseUi) return;
+                UpdateButtons();
+                if (attempted) RulesChanged?.Invoke(this, EventArgs.Empty);
+            });
+        SynchronizeLoadStatus();
+        return loading;
     }
 
     private void EditRule(bool create = false)
     {
-        if (!loaded || (!create && SelectedRule is null)) return;
-        using var editor = new RuleEditorForm(create ? null : SelectedRule);
-        if (editor.ShowDialog(this) != DialogResult.OK || editor.SavedRule is not { } edited) return;
-        var next = rules.ToList();
-        int index = next.FindIndex(r => r.Id == edited.Id);
-        if (index < 0) next.Add(edited); else next[index] = edited;
-        SaveRules(next);
+        if (!CanAcceptCommands || !loaded || (!create && SelectedRule is null)) return;
+        ruleDialogActive = true;
+        UpdateButtons();
+        try
+        {
+            using var editor = new RuleEditorForm(create ? null : SelectedRule);
+            if (editor.ShowDialog(this) != DialogResult.OK || editor.SavedRule is not { } edited) return;
+            var next = rules.ToList();
+            int index = next.FindIndex(r => r.Id == edited.Id);
+            if (index < 0) next.Add(edited); else next[index] = edited;
+            // Finish an editor admitted before Exit; its result must reach the exit confirmation.
+            if (CanUseUi && !IsLoading) PersistRules(next);
+        }
+        finally { ruleDialogActive = false; if (CanUseUi) UpdateButtons(); }
     }
 
     private void DeleteRule()
     {
-        if (!loaded || SelectedRule is not { } selected) return;
-        if (Sift.Forms.AppDialog.Show(this, $"Delete the rule '{selected.Name}'?", "Delete Rule",
-            MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
-        SaveRules(rules.Where(r => r.Id != selected.Id).ToList());
+        if (!CanAcceptCommands || !loaded || SelectedRule is not { } selected) return;
+        ruleDialogActive = true;
+        UpdateButtons();
+        try
+        {
+            if (Sift.Forms.AppDialog.Show(this, $"Delete the rule '{selected.Name}'?", "Delete Rule",
+                MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+            if (CanUseUi && !IsLoading) PersistRules(rules.Where(r => r.Id != selected.Id).ToList());
+        }
+        finally { ruleDialogActive = false; if (CanUseUi) UpdateButtons(); }
     }
 
     private void ToggleRule()
     {
-        if (!loaded || SelectedRule is not { } selected) return;
+        if (!CanAcceptCommands || !loaded || SelectedRule is not { } selected) return;
         // Başarısız kayıtta ekrandaki kayıt değişmesin diye yeni bir nesne kullanılır.
         var updated = RuleValues.Normalize(selected);
         updated.IsActive = !selected.IsActive;
@@ -163,6 +252,13 @@ public sealed class RulesControl : UserControl
 
     private void SaveRules(List<OrganizationRule> next)
     {
+        if (!CanAcceptCommands || !loaded) return;
+        PersistRules(next);
+    }
+
+    private void PersistRules(List<OrganizationRule> next)
+    {
+        if (loadOperation.RequiresReload || IsLoading || !CanUseUi) return;
         Guid? selectedId = SelectedRule?.Id;
         try
         {
@@ -187,7 +283,7 @@ public sealed class RulesControl : UserControl
 
     private void MoveRule(int offset)
     {
-        if (!loaded || SelectedRule is not { } selected) return;
+        if (!CanAcceptCommands || !loaded || SelectedRule is not { } selected) return;
         int index = rules.FindIndex(r => r.Id == selected.Id);
         int destination = index + offset;
         if (index < 0 || destination < 0 || destination >= rules.Count) return;
@@ -235,5 +331,15 @@ public sealed class RulesControl : UserControl
             : "Rules could not be saved or read. The file may have changed outside Sift or be inaccessible. No overwrite was attempted after detecting the problem. Check disk access, then select Reload. Unsaved changes remain in this window.";
         if (!Visible) { status.ForeColor = EspressoTheme.Error; return; }
         Sift.Forms.AppDialog.Show(this, message, "Rule Data Error", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            loadOperation.RequestShutdown();
+            loadStatusTimer.Dispose();
+        }
+        base.Dispose(disposing);
     }
 }

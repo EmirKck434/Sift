@@ -134,6 +134,7 @@ public sealed class SiftApplicationContext : ApplicationContext
                 await automatic.StopAsync("Windows is signing out.");
                 await operations.WaitForIdleAsync();
             }
+            await window.WaitForRulesIdleAsync();
             await automatic.DisposeAsync();
             finalClose = true;
             tray.Dispose();
