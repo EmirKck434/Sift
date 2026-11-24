@@ -10,6 +10,7 @@ public sealed class SettingsControl : UserControl
     private readonly EspressoCheckBox hidden = new() { Text = "Start in the system tray at Windows sign-in" };
     private readonly Label status = new() { AutoSize = true, Dock = DockStyle.Top, ForeColor = EspressoTheme.Muted };
     private readonly Button save = new EspressoButton { Text = UiText.SaveSettings, AutoSize = true };
+    private bool saving;
     public SettingsControl(AppSettingsService settings, Action? exit = null)
     {
         this.settings = settings; Dock = DockStyle.Fill;
@@ -46,22 +47,34 @@ public sealed class SettingsControl : UserControl
         quit.Click += (_, _) => exit?.Invoke(); actions.Controls.AddRange([save, quit]);
         layout.Controls.Add(actions, 0, 2); layout.Controls.Add(status, 0, 3); Controls.Add(layout);
         closeToTray.CheckedChanged += (_, _) => UpdateHidden(); startup.CheckedChanged += (_, _) => UpdateHidden();
-        save.Click += (_, _) =>
-        {
-            try { settings.SavePreferences(closeToTray.Checked, startup.Checked, hidden.Checked); status.Text = "Preferences saved. " + settings.StartupStatus(); }
-            catch (Exception ex) when (FileMoveService.IsHistoryError(ex)) { status.Text = ex.Message; status.ForeColor = EspressoTheme.Error; }
-            Render();
-        };
+        save.Click += async (_, _) => await SaveAsync();
         settings.Changed += OnSettingsChanged;
+        settings.AttachOwnerContext(SynchronizationContext.Current);
         EspressoTheme.Apply(this); EspressoTheme.StyleButton(save, primary: true); Render();
     }
     private static Label Hint(string text) => new() { Text = text, Dock = DockStyle.Top, AutoSize = true, ForeColor = EspressoTheme.Muted, Margin = new Padding(0, 2, 0, 18) };
-    private void UpdateHidden() { hidden.Enabled = closeToTray.Checked && startup.Checked && !settings.IsReadOnly; if (!hidden.Enabled) hidden.Checked = false; }
+    private async Task SaveAsync()
+    {
+        if (saving || settings.IsWriting || settings.IsReadOnly) return;
+        saving = true; SetBusy(true); status.ForeColor = EspressoTheme.Muted; status.Text = "Saving settings… Please wait.";
+        bool saved = false;
+        try
+        {
+            var result = await settings.SavePreferencesAsync(closeToTray.Checked, startup.Checked, hidden.Checked);
+            saved = result.Succeeded;
+            // StartupStatus reads the registry; keep that blocking check out of the UI save path.
+            status.Text = result.Succeeded ? "Preferences saved." : result.Message ?? "Settings could not be saved.";
+            status.ForeColor = result.Succeeded ? EspressoTheme.Muted : EspressoTheme.Error;
+        }
+        finally { saving = false; SetBusy(false); if (saved || settings.IsReadOnly) Render(); else UpdateHidden(); }
+    }
+    private void SetBusy(bool busy) { save.Enabled = !busy && !settings.IsReadOnly; closeToTray.Enabled = startup.Enabled = !busy && !settings.IsReadOnly; UpdateHidden(); }
+    private void UpdateHidden() { hidden.Enabled = !saving && closeToTray.Checked && startup.Checked && !settings.IsReadOnly; if (!hidden.Enabled && !saving) hidden.Checked = false; }
     private void OnSettingsChanged(object? sender, EventArgs e) => Render();
     private void Render()
     {
-        closeToTray.Checked = settings.Current.CloseToTray; startup.Checked = settings.Current.StartWithWindows;
-        hidden.Checked = settings.Current.StartHidden; closeToTray.Enabled = startup.Enabled = save.Enabled = !settings.IsReadOnly;
+        if (!saving) { closeToTray.Checked = settings.Current.CloseToTray; startup.Checked = settings.Current.StartWithWindows; hidden.Checked = settings.Current.StartHidden; }
+        closeToTray.Enabled = startup.Enabled = save.Enabled = !settings.IsReadOnly && !saving;
         UpdateHidden();
         if (settings.Error is not null) { status.Text = settings.Error; status.ForeColor = EspressoTheme.Error; }
         else if (status.Text.Length == 0) status.Text = settings.StartupStatus();

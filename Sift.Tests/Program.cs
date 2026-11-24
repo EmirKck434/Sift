@@ -69,6 +69,7 @@ internal static partial class Program
             TestUndo(root);
             TestAutomaticOrganization(root);
             TestBackground(root);
+            SettingsResponsivenessTests.Run(Check).GetAwaiter().GetResult();
             const string group = "Logic";
 #endif
             Console.WriteLine($"PASS [{group}]: {passed} assertions. Temporary workspace: {root}");

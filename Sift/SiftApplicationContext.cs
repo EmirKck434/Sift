@@ -74,7 +74,7 @@ public sealed class SiftApplicationContext : ApplicationContext
         // yeniden oluşturulmaz. Görünümler ve olay bağlantıları aynı kalır.
         window.Hide();
         if (!settings.Current.TrayNoticeShown && tray.Notify("Sift is running in the background", "The window is hidden. Active monitoring continues. Select Exit Sift to quit completely."))
-            settings.RememberTrayNotice();
+            _ = settings.RememberTrayNoticeAsync();
     }
     private void OnCloseRequested(object? sender, FormClosingEventArgs e)
     {
@@ -101,6 +101,7 @@ public sealed class SiftApplicationContext : ApplicationContext
     private void RequestExit()
     {
         if (exitTask is not null || disposed) return;
+        settings.SuspendForExit();
         // Task atanmadan önce çalışan senkron callback'ler de ikinci akış başlatamasın.
         var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         exitTask = completion.Task;
@@ -118,6 +119,7 @@ public sealed class SiftApplicationContext : ApplicationContext
                 if (!approved && !systemClosing)
                 {
                     exitTask = null;
+                    settings.ResumeAfterCancelledExit();
                     completion.TrySetResult();
                     UpdateTray();
                     return;
@@ -135,6 +137,7 @@ public sealed class SiftApplicationContext : ApplicationContext
                 await operations.WaitForIdleAsync();
             }
             await window.WaitForRulesIdleAsync();
+            await settings.WaitForIdleAsync();
             await automatic.DisposeAsync();
             finalClose = true;
             tray.Dispose();
@@ -147,6 +150,7 @@ public sealed class SiftApplicationContext : ApplicationContext
             completion.TrySetException(ex);
             _ = completion.Task.Exception; // Beklenmeyen UI kapanış hatası gözlemlenir; arka planda yutulmaz.
             exitTask = null; // A failed attempt must not permanently block an explicit retry.
+            settings.ResumeAfterCancelledExit();
             if (!systemClosing && !window.IsDisposed) { ShowWindow(); window.ShowLifecycleStatus("Unable to exit safely. Sift remains open; operations will not restart. " + ex.Message); }
         }
     }

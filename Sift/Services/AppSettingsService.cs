@@ -3,13 +3,22 @@ using Sift.Models;
 
 namespace Sift.Services;
 
+public enum SettingsWriteStatus { Saved, Failed, Rejected, Uncertain }
+public sealed record SettingsWriteResult(SettingsWriteStatus Status, string? Message = null)
+{ public bool Succeeded => Status == SettingsWriteStatus.Saved; }
+
 public sealed class AppSettingsService
 {
     private readonly IAppSettingsRepository repository;
     private readonly WindowsStartupService startup;
+    private readonly object sync = new();
+    private SynchronizationContext? ownerContext;
+    private Task? activeWrite;
+    private bool exitPending;
     public AppSettings Current { get; private set; } = new();
     public string? Error { get; private set; }
     public bool IsReadOnly { get; private set; }
+    public bool IsWriting { get { lock (sync) return activeWrite is { IsCompleted: false }; } }
     public event EventHandler? Changed;
     public AppSettingsService(IAppSettingsRepository repository, WindowsStartupService startup)
     {
@@ -18,6 +27,8 @@ public sealed class AppSettingsService
         catch (Exception ex) when (FileMoveService.IsHistoryError(ex))
         { IsReadOnly = true; Error = "Unable to read settings. The file is preserved. Background operation and Windows startup are off. " + ex.Message; }
     }
+    public void AttachOwnerContext(SynchronizationContext? context)
+    { if (context is not null && context.GetType() != typeof(SynchronizationContext)) lock (sync) ownerContext ??= context; }
     private bool Owned(string command) => WindowsStartupService.IsSiftCommand(command)
         && (command == Current.OwnedStartupCommand || command == Current.PendingStartupCommand);
     public string StartupStatus()
@@ -31,37 +42,85 @@ public sealed class AppSettingsService
         }
         catch (Exception ex) when (FileMoveService.IsHistoryError(ex)) { return "Unable to verify startup status: " + ex.Message; }
     }
+    public Task<SettingsWriteResult> SavePreferencesAsync(bool closeToTray, bool startWithWindows, bool startHidden)
+    {
+        lock (sync)
+        {
+            if (IsReadOnly) return Task.FromResult(new SettingsWriteResult(SettingsWriteStatus.Rejected, Error));
+            if (exitPending || IsWriting) return Task.FromResult(new SettingsWriteResult(SettingsWriteStatus.Rejected, "Another settings update is already in progress or Sift is closing."));
+            var requested = Current with { CloseToTray = closeToTray, StartWithWindows = startWithWindows, StartHidden = startHidden && closeToTray && startWithWindows };
+            return StartWriteLocked(() => PersistPreferences(requested));
+        }
+    }
     public void SavePreferences(bool closeToTray, bool startWithWindows, bool startHidden)
     {
-        if (IsReadOnly) throw new IOException(Error);
-        string? existing = startup.Read();
-        if (existing is not null && !Owned(existing)) throw new IOException("The startup entry could not be verified as belonging to Sift. It was not overwritten or deleted.");
-        string? desired = startWithWindows ? startup.Command() : null;
-        var requested = Current with { CloseToTray = closeToTray, StartWithWindows = startWithWindows, StartHidden = startHidden && closeToTray && startWithWindows };
+        var result = SavePreferencesAsync(closeToTray, startWithWindows, startHidden).GetAwaiter().GetResult();
+        if (!result.Succeeded) throw new IOException(result.Message ?? "Settings could not be saved.");
+    }
+    public Task<SettingsWriteResult> RememberTrayNoticeAsync()
+    {
+        lock (sync)
+        {
+            if (IsReadOnly || Current.TrayNoticeShown) return Task.FromResult(new SettingsWriteResult(SettingsWriteStatus.Rejected, Error));
+            if (exitPending || IsWriting) return Task.FromResult(new SettingsWriteResult(SettingsWriteStatus.Rejected, "Another settings update is already in progress or Sift is closing."));
+            var next = Current with { TrayNoticeShown = true };
+            return StartWriteLocked(() => PersistSimple(next));
+        }
+    }
+    public void RememberTrayNotice() => RememberTrayNoticeAsync().GetAwaiter().GetResult();
+    public void SuspendForExit() { lock (sync) exitPending = true; }
+    public void ResumeAfterCancelledExit() { lock (sync) exitPending = false; }
+    public Task WaitForIdleAsync() { lock (sync) return activeWrite ?? Task.CompletedTask; }
+    private Task<SettingsWriteResult> StartWriteLocked(Func<SettingsWriteResult> work)
+    {
+        var completion = new TaskCompletionSource<SettingsWriteResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        activeWrite = completion.Task;
         try
         {
-            // Niyet diskte olmadan registry'ye dokunma. Kesintide eski/yeni komutun
-            // sahiplik makbuzu kalır; kayıt okuma kendiliğinden tamir yapmaz.
-            var intent = requested with { PendingStartupCommand = desired };
-            repository.Save(intent); Current = intent;
-            if (existing != desired) startup.Replace(existing, desired);
-            var completed = requested with { OwnedStartupCommand = desired, PendingStartupCommand = null };
-            repository.Save(completed); Current = completed; Error = null;
+            _ = Task.Run(() =>
+            {
+                SettingsWriteResult result;
+                try { result = work(); }
+                catch (Exception ex) when (FileMoveService.IsHistoryError(ex))
+                { lock (sync) { IsReadOnly = true; Error = "Settings or startup registration could not be completed. Existing records are preserved. Reopen Sift and check their status. " + ex.Message; } result = new SettingsWriteResult(SettingsWriteStatus.Uncertain, Error); }
+                catch (Exception ex)
+                { lock (sync) Error = "Settings could not be saved. Your existing records were preserved. " + ex.Message; result = new SettingsWriteResult(SettingsWriteStatus.Failed, Error); }
+                lock (sync) activeWrite = null;
+                completion.TrySetResult(result); PublishChanged();
+            });
         }
-        catch (Exception ex) when (FileMoveService.IsHistoryError(ex))
-        {
-            // Belirsiz kısmi başarısızlıkta registry'yi körlemesine geri yazma.
-            // Diskteki niyet korunur; kullanıcıya gerçek durum ayrıca gösterilir.
-            IsReadOnly = true; Error = "Settings or startup registration could not be completed. Existing records are preserved. Reopen Sift and check their status. " + ex.Message;
-            throw new IOException(Error, ex);
-        }
-        finally { Changed?.Invoke(this, EventArgs.Empty); }
+        catch (Exception ex) { activeWrite = null; completion.TrySetResult(new SettingsWriteResult(SettingsWriteStatus.Failed, ex.Message)); }
+        return completion.Task;
     }
-    public void RememberTrayNotice()
+    private SettingsWriteResult PersistSimple(AppSettings next)
+    { repository.Save(next); lock (sync) { Current = next; Error = null; } return new SettingsWriteResult(SettingsWriteStatus.Saved); }
+    private SettingsWriteResult PersistPreferences(AppSettings requested)
     {
-        if (IsReadOnly || Current.TrayNoticeShown) return;
-        try { var next = Current with { TrayNoticeShown = true }; repository.Save(next); Current = next; }
-        catch (Exception ex) when (FileMoveService.IsHistoryError(ex)) { IsReadOnly = true; Error = "Unable to save the notification preference. The file is preserved. " + ex.Message; }
-        finally { Changed?.Invoke(this, EventArgs.Empty); }
+        string? existing = startup.Read();
+        if (existing is not null && !Owned(existing)) throw new IOException("The startup entry could not be verified as belonging to Sift. It was not overwritten or deleted.");
+        string? desired = requested.StartWithWindows ? startup.Command() : null;
+        var intent = requested with { PendingStartupCommand = desired };
+        repository.Save(intent); lock (sync) Current = intent;
+        if (existing != desired) startup.Replace(existing, desired);
+        var completed = requested with { OwnedStartupCommand = desired, PendingStartupCommand = null };
+        repository.Save(completed); lock (sync) { Current = completed; Error = null; }
+        return new SettingsWriteResult(SettingsWriteStatus.Saved);
+    }
+    private void PublishChanged()
+    {
+        void InvokeSubscribers()
+        {
+            foreach (var subscriber in Changed?.GetInvocationList() ?? [])
+            {
+                try { ((EventHandler)subscriber)(this, EventArgs.Empty); }
+                catch (Exception ex)
+                {
+                    lock (sync) Error ??= "Settings were saved, but a user-interface notification failed. Reopen the affected screen. " + ex.Message;
+                }
+            }
+        }
+        SynchronizationContext? context; lock (sync) context = ownerContext;
+        if (context is null) { InvokeSubscribers(); return; }
+        try { context.Post(_ => InvokeSubscribers(), null); } catch { }
     }
 }
