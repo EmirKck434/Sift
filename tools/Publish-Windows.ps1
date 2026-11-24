@@ -95,6 +95,7 @@ $repo = [IO.Path]::GetFullPath((Split-Path -Parent $PSScriptRoot))
 $project = Join-Path $repo 'Sift\Sift.csproj'
 [xml]$xml = [IO.File]::ReadAllText($project)
 $version = [string]$xml.Project.PropertyGroup.Version
+$fileVersion = [string]$xml.Project.PropertyGroup.FileVersion
 if ($version -notmatch '^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$') { throw 'Invalid project version' }
 $packageName = "Sift-$version-win-x64"
 $run = Join-Path $repo "artifacts\windows\$packageName-$BuildId"
@@ -150,7 +151,7 @@ try {
     $metadata = [Diagnostics.FileVersionInfo]::GetVersionInfo($dll)
     $exeMetadata = [Diagnostics.FileVersionInfo]::GetVersionInfo($exe)
     $assemblyVersion = [Reflection.AssemblyName]::GetAssemblyName($dll).Version.ToString()
-    if ($assemblyVersion -ne '0.1.0.0' -or $metadata.FileVersion -ne '0.1.0.1' -or $metadata.ProductVersion -cne $information -or
+    if ($assemblyVersion -ne '0.1.0.0' -or $metadata.FileVersion -ne $fileVersion -or $metadata.ProductVersion -cne $information -or
         $exeMetadata.FileVersion -ne $metadata.FileVersion -or $exeMetadata.ProductVersion -cne $information) { throw 'Version metadata mismatch' }
     $icons = Get-ExeIconCount $exe
     $iconBytes = [IO.File]::ReadAllBytes((Join-Path $repo 'Sift\Resources\Sift.ico'))
