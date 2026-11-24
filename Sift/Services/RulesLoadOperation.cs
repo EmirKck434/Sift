@@ -5,7 +5,8 @@ namespace Sift.Services;
 
 public enum RulesLoadState { Idle, Loading, AwaitingUi, Completed, RepositoryFailed, UiUpdateFailed, NotApplied, Cancelled }
 
-// Commands/callbacks belong to the UI thread. Worker/timeout transitions use the same lock.
+// Load and Save share one editing-session gate. Commands/callbacks belong to the UI thread.
+// Worker/timeout transitions use the same lock; a UI deadline never cancels repository I/O.
 public sealed class RulesLoadOperation(IRuleRepository repository, TimeSpan? dispatchTimeout = null)
 {
     private readonly object sync = new();
@@ -22,6 +23,8 @@ public sealed class RulesLoadOperation(IRuleRepository repository, TimeSpan? dis
 
     public RulesLoadState State { get { lock (sync) return state; } }
     public bool IsLoading { get { lock (sync) return active is not null && !active.Completion.Task.IsCompleted; } }
+    public bool IsSaveOperation { get { lock (sync) return active?.Saving == true; } }
+    public bool SaveWorkerSucceeded { get { lock (sync) return active is { Saving: true, WorkerFinished: true, WorkerStarted: true, ReadError: null }; } }
     public bool IsWorkerRunning { get { lock (sync) return active is { WorkerStarted: true, WorkerFinished: false }; } }
     public bool ExitPending { get { lock (sync) return exitPending; } }
     public bool IsShuttingDown { get { lock (sync) return shuttingDown; } }
@@ -29,6 +32,8 @@ public sealed class RulesLoadOperation(IRuleRepository repository, TimeSpan? dis
     public Exception? LastError { get { lock (sync) return lastError; } }
     public bool CanLoad { get { lock (sync) return !IsLoading && !exitPending && !shuttingDown; } }
     public bool AcceptsCommands => CanLoad && !RequiresReload;
+    // Notification delivery is a separate phase; it must not rewrite the worker/UI result.
+    public void RequireReload() { lock (sync) requiresReload = true; }
 
     public void SuspendForExit() { lock (sync) exitPending = true; }
     public void ResumeAfterCancelledExit() { lock (sync) if (!shuttingDown) exitPending = false; }
@@ -51,6 +56,22 @@ public sealed class RulesLoadOperation(IRuleRepository repository, TimeSpan? dis
 
     public Task StartAsync(Func<bool> confirm, Action started, Action<List<OrganizationRule>> apply,
         Action<Exception> failed, Action finished)
+        => StartCore(repository.Load, false, false, confirm, started, apply, failed, finished);
+
+    public Task StartSaveAsync(IReadOnlyCollection<OrganizationRule> rules, Action started,
+        Action<List<OrganizationRule>> apply, Action<Exception> failed, Action finished, bool finishAdmittedCommand = false)
+    {
+        if (Environment.CurrentManagedThreadId != ownerThread)
+            throw new InvalidOperationException("Rules snapshots must be captured on their owning UI thread.");
+        // Clone both the mutable records and their lists before crossing the worker boundary.
+        var snapshot = rules.Select(RuleValues.Normalize).ToList();
+        return StartCore(() => { repository.Save(snapshot); return snapshot; }, true, finishAdmittedCommand,
+            () => true, started, apply, failed, finished);
+    }
+
+    private Task StartCore(Func<List<OrganizationRule>> work, bool saving, bool finishAdmittedCommand,
+        Func<bool> confirm, Action started, Action<List<OrganizationRule>> apply,
+        Action<Exception> failed, Action finished)
     {
         if (Environment.CurrentManagedThreadId != ownerThread)
             throw new InvalidOperationException("Rules commands must run on their owning UI thread.");
@@ -58,14 +79,15 @@ public sealed class RulesLoadOperation(IRuleRepository repository, TimeSpan? dis
         SynchronizationContext context;
         lock (sync)
         {
-            if (!CanLoad) return WaitForIdleAsync();
+            if (saving ? IsLoading || shuttingDown || requiresReload || (exitPending && !finishAdmittedCommand) : !CanLoad)
+                return WaitForIdleAsync();
             // An explicit recovery Reload may capture a healthy replacement UI context.
             context = (requiresReload ? SynchronizationContext.Current : owner ?? SynchronizationContext.Current)
                 ?? throw new InvalidOperationException("Rules loading requires an owning UI synchronization context.");
             if (context.GetType() == typeof(SynchronizationContext))
                 throw new InvalidOperationException("Rules loading requires a context that dispatches to its owner thread.");
             owner = context;
-            attempt = new Attempt(state, lastError);
+            attempt = new Attempt(state, lastError) { Saving = saving };
             active = attempt; state = RulesLoadState.Loading;
         }
         try
@@ -103,7 +125,7 @@ public sealed class RulesLoadOperation(IRuleRepository repository, TimeSpan? dis
                     }
                     attempt.WorkerStarted = true;
                 }
-                _ = ReadAsync(attempt, context, apply, failed, finished);
+                _ = ReadAsync(attempt, context, work, apply, failed, finished);
             }
         }
         catch (Exception ex) { FailUi(attempt, ex, presentationFailure: true); }
@@ -111,9 +133,9 @@ public sealed class RulesLoadOperation(IRuleRepository repository, TimeSpan? dis
     }
 
     private async Task ReadAsync(Attempt attempt, SynchronizationContext context,
-        Action<List<OrganizationRule>> apply, Action<Exception> failed, Action finished)
+        Func<List<OrganizationRule>> work, Action<List<OrganizationRule>> apply, Action<Exception> failed, Action finished)
     {
-        try { attempt.Loaded = await Task.Run(repository.Load).ConfigureAwait(false); }
+        try { attempt.Loaded = await Task.Run(work).ConfigureAwait(false); }
         catch (Exception ex) { attempt.ReadError = ex; }
         lock (sync)
         {
@@ -135,7 +157,7 @@ public sealed class RulesLoadOperation(IRuleRepository repository, TimeSpan? dis
         lock (sync)
         {
             if (active != attempt || attempt.Terminal || attempt.Presenting) return;
-            FailUi(attempt, new TimeoutException("The loaded rules were not acknowledged by the UI in time. Reload is required."));
+            FailUi(attempt, new TimeoutException("The rules operation result was not acknowledged by the UI in time. Reload is required."));
         }
     }
 
@@ -152,11 +174,13 @@ public sealed class RulesLoadOperation(IRuleRepository repository, TimeSpan? dis
         try
         {
             if (attempt.ReadError is { } error) failed(error);
-            else apply(attempt.Loaded ?? throw new InvalidOperationException("The rules repository returned no list."));
+            else apply((attempt.Loaded ?? throw new InvalidOperationException("The rules repository returned no list."))
+                .Select(RuleValues.Normalize).ToList());
             lock (sync)
             {
                 // Publishing a validated reload is the only in-session recovery from UI failure.
-                if (attempt.ReadError is null && attempt.DispatchError is null && !shuttingDown) requiresReload = false;
+                if (!attempt.Saving && attempt.ReadError is null && attempt.DispatchError is null && !shuttingDown) requiresReload = false;
+                if (attempt.Saving && attempt.ReadError is not null) requiresReload = true;
                 if (attempt.DispatchError is not null) requiresReload = true;
                 state = shuttingDown ? RulesLoadState.NotApplied
                     : attempt.DispatchError is not null ? RulesLoadState.UiUpdateFailed
@@ -203,7 +227,7 @@ public sealed class RulesLoadOperation(IRuleRepository repository, TimeSpan? dis
         public TaskCompletionSource WorkerCompletion { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public RulesLoadState PreviousState { get; } = previousState;
         public Exception? PreviousError { get; } = previousError;
-        public bool Terminal, WorkerStarted, WorkerFinished, Presenting;
+        public bool Terminal, WorkerStarted, WorkerFinished, Presenting, Saving;
         public List<OrganizationRule>? Loaded;
         public Exception? ReadError;
         public Exception? DispatchError;

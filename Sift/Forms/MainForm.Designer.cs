@@ -171,6 +171,15 @@ partial class MainForm
         previewControl = new PreviewControl(ruleRepository, new Sift.Services.FileMoveService(history: historyRepository, coordinator: coordinator),
             beforeManualOperation: () => automaticControl.StopAsync("Auto Organize stopped for a manual move or Undo.")) { Dock = DockStyle.Fill };
         previewTab.Controls.Add(previewControl);
+        rulesControl.CanBeginSave = () => !previewControl.IsMoving && !closing;
+        previewControl.CanBeginMove = () => rulesControl.CanUseSavedRules;
+        automatic.CanStartWithRules = () => rulesControl.CanUseSavedRules;
+        rulesControl.SetNotificationSafetyBlock = automatic.SetRulesNotificationBlock;
+        rulesControl.RepositoryStateChanged += (_, _) =>
+        {
+            previewControl.RefreshRuleCommandAvailability();
+        };
+        rulesControl.RepositoryStateChanged += (_, _) => automatic.RefreshCommandAvailability();
         previewControl.MovementStateChanged += (_, _) =>
         {
             filesTab.Enabled = !previewControl.IsMoving && !automaticControl.IsMovingFile;
@@ -178,11 +187,8 @@ partial class MainForm
             tabs.Invalidate();
         };
         previewControl.MoveCompleted += async (_, _) => await RefreshFilesAsync();
-        rulesControl.RulesChanged += (_, _) =>
-        {
-            automaticControl.StopForRuleChange();
-            previewControl.InvalidatePreview("Rules or their priorities have changed or been reloaded.");
-        };
+        rulesControl.RulesChanged += (_, _) => automaticControl.StopForRuleChange();
+        rulesControl.RulesChanged += (_, _) => previewControl.InvalidatePreview("Rules or their priorities have changed or been reloaded.");
         automaticControl.StateChanged += (_, _) =>
         {
             filesTab.Enabled = !previewControl.IsMoving && !automaticControl.IsMovingFile;

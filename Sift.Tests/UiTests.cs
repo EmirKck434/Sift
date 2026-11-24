@@ -78,10 +78,12 @@ internal static partial class Program
         Check(grid.Rows.Count == 1, "Rules grid loads JSON");
         grid.CurrentCell = grid.Rows[0].Cells[1];
         Invoke(control, "ToggleRule");
+        WaitForRulesIdle(control);
         Check(!repo.Load().Single().IsActive, "Toggle persists");
         Check(repo.Load().Single().Keywords.SequenceEqual(["lecture", "ders"])
             && repo.Load().Single().Extensions.SequenceEqual([".pptx", ".pdf"]), "Toggle preserves all keyword and extension values");
         Invoke(control, "SaveRules", new List<OrganizationRule>());
+        WaitForRulesIdle(control);
         Check(repo.Load().Count == 0 && grid.Rows.Count == 0, "Delete persistence refreshes UI");
     }
 
@@ -115,6 +117,12 @@ internal static partial class Program
         Check(Field<Label>(form, "statusLabel").Text.Contains("5"), "Total count shown");
         form.Size = new Size(800, 550);
         Check(form.Controls[0].Dock == DockStyle.Fill, "Tabs fill resized window");
+    }
+
+    private static void WaitForRulesIdle(RulesControl control)
+    {
+        PumpUntil(() => control.WaitForIdleAsync().IsCompleted);
+        control.SynchronizeLoadStatus();
     }
 
     private static void WaitForRulesLoad(RulesControl control)
@@ -276,12 +284,15 @@ internal static partial class Program
         grid.CurrentCell = grid.Rows[1].Cells[2];
         Check(Field<Button>(control, "moveUpButton").Enabled && !Field<Button>(control, "moveDownButton").Enabled, "Priority boundary buttons");
         Invoke(control, "MoveRule", -1);
+        WaitForRulesIdle(control);
         Check(repo.Load().Select(r => r.Id).SequenceEqual([second.Id, first.Id]), "Priority move persisted in JSON array order");
         Check(changes == 2, "Load and reorder notify preview invalidation");
         Check(((OrganizationRule)grid.CurrentRow!.DataBoundItem!).Id == second.Id, "Moved rule remains selected");
         Invoke(control, "MoveRule", 1);
+        WaitForRulesIdle(control);
         Check(files.RuleRepository(Path.Combine(root, "priority.json")).Load().Select(r => r.Id).SequenceEqual([first.Id, second.Id]), "Reverse priority move reloads correctly");
         Invoke(control, "MoveRule", 1);
+        WaitForRulesIdle(control);
         Check(repo.Load().Count == 2, "Out-of-bounds move preserves rules");
         using var secondControl = new RulesControl(repo);
         WaitForRulesLoad(secondControl);
@@ -311,6 +322,7 @@ internal static partial class Program
         }
 
         Invoke(up, "OnClick", EventArgs.Empty);
+        WaitForRulesIdle(repeatedControl);
         CheckMovedSelection(1);
         // Gecikmiş bağlama tamamlanmasının seçimi yeniden kurmasını ayrıca sınar.
         repeatedGrid.ClearSelection();
@@ -319,18 +331,23 @@ internal static partial class Program
         CheckMovedSelection(1);
         Check(up.Enabled, "Repeated upward move needs no manual reselection");
         Invoke(up, "OnClick", EventArgs.Empty);
+        WaitForRulesIdle(repeatedControl);
         CheckMovedSelection(0);
         Check(!up.Enabled && down.Enabled, "Top boundary disables only upward movement");
         Invoke(repeatedControl, "MoveRule", -1);
+        WaitForRulesIdle(repeatedControl);
         CheckMovedSelection(0);
         Check(repeatedRepo.Load().Select(r => r.Id).SequenceEqual([third.Id, first.Id, second.Id]),
             "Repeated upward movement persists priority without changing boundary order");
         Invoke(down, "OnClick", EventArgs.Empty);
+        WaitForRulesIdle(repeatedControl);
         CheckMovedSelection(1);
         Invoke(down, "OnClick", EventArgs.Empty);
+        WaitForRulesIdle(repeatedControl);
         CheckMovedSelection(2);
         Check(!down.Enabled && up.Enabled, "Bottom boundary disables only downward movement");
         Invoke(repeatedControl, "MoveRule", 1);
+        WaitForRulesIdle(repeatedControl);
         CheckMovedSelection(2);
         WaitForRulesLoad(repeatedControl);
         CheckMovedSelection(2);

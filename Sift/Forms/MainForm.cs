@@ -24,6 +24,7 @@ public partial class MainForm : Form
     private Task? standaloneExit;
     private RulesControl rulesControl = null!;
     private readonly ExitConfirmationGuard exitConfirmation = new();
+    private readonly Func<bool>? confirmUnsavedExit;
     private bool systemShutdownRequested;
     private int scanJobs;
     private EspressoTabControl? navigationTabs;
@@ -71,23 +72,28 @@ public partial class MainForm : Form
         bool approved = false;
         try
         {
-            if (rulesControl.IsLoading) ShowLifecycleStatus("Waiting for rules to finish loading before exiting Sift…");
+            if (rulesControl.IsLoading) ShowLifecycleStatus("Waiting for the rules operation to finish before exiting Sift…");
             await rulesControl.WaitForIdleAsync();
             if (IsDisposed || Disposing) return false;
             rulesControl.SynchronizeLoadStatus();
             // A modal editor may still produce an unsaved change when it finishes.
             // Do not disable controls or begin shutdown until that result and consent are known.
-            while (!systemShutdown() && Application.OpenForms.Cast<Form>().Any(f => f != this && f.Visible && f.Modal))
+            while (!systemShutdown() && (rulesControl.HasActiveDialog
+                || Application.OpenForms.Cast<Form>().Any(f => f != this && f.Visible && f.Modal)))
             {
                 ShowLifecycleStatus("Finish the open dialog before exiting Sift.");
                 await Task.Delay(40);
                 if (IsDisposed) return false;
             }
+            // An editor admitted before Exit may have started its save while closing the dialog.
+            await rulesControl.WaitForIdleAsync();
+            if (IsDisposed || Disposing) return false;
+            rulesControl.SynchronizeLoadStatus();
             if (systemShutdown()) { approved = true; return true; }
             approved = exitConfirmation.Confirm(HasUnsavedRuleChanges, () =>
-                AppDialog.Show(this, "You have unsaved rule changes. Exit Sift and discard them?",
+                confirmUnsavedExit?.Invoke() ?? (AppDialog.Show(this, "You have unsaved rule changes. Exit Sift and discard them?",
                     "Exit Sift", MessageBoxButtons.YesNo, MessageBoxIcon.Warning,
-                    MessageBoxDefaultButton.Button2) == DialogResult.Yes);
+                    MessageBoxDefaultButton.Button2) == DialogResult.Yes));
             if (systemShutdown()) { approved = true; return true; }
             if (!approved) ShowLifecycleStatus("Exit cancelled. Your unsaved rule changes are still available in Rules.");
             return approved;
@@ -129,8 +135,10 @@ public partial class MainForm : Form
     }
 
     public MainForm(IRuleRepository ruleRepository, IFileHistoryRepository? historyRepository = null,
-        AutomaticOrganizationController? automatic = null, FileOperationCoordinator? coordinator = null, AppSettingsService? settings = null)
+        AutomaticOrganizationController? automatic = null, FileOperationCoordinator? coordinator = null, AppSettingsService? settings = null,
+        Func<bool>? confirmUnsavedExit = null)
     {
+        this.confirmUnsavedExit = confirmUnsavedExit;
         this.ruleRepository = ruleRepository;
         this.historyRepository = historyRepository ?? new JsonFileHistoryRepository();
         this.coordinator = coordinator ?? new FileOperationCoordinator();

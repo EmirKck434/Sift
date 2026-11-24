@@ -192,7 +192,8 @@ public sealed class SiftApplicationContext : ApplicationContext
     {
         if (disposed || finalClose || !tray.IsAvailable) return;
         tray.Update(automatic.Progress, automatic.CanResume, automatic.SelectedFolder.Length > 0,
-            trayCommandBusy || window.HasModalInteraction, exitTask is not null);
+            trayCommandBusy || window.HasModalInteraction
+                || (!automatic.RulesCommandsAvailable && automatic.Progress.State != AutomaticState.Watching), exitTask is not null);
     }
     private void OnThreadException(object sender, ThreadExceptionEventArgs e)
     {

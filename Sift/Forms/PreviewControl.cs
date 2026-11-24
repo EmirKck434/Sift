@@ -58,6 +58,9 @@ public sealed class PreviewControl : UserControl
     public bool IsMoving { get; private set; }
     public event EventHandler? MovementStateChanged;
     public event EventHandler? MoveCompleted;
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public Func<bool> CanBeginMove { get; set; } = () => true;
+    public void RefreshRuleCommandAvailability() { if (!IsDisposed && !Disposing) UpdateActionState(); }
 
     public bool IsStale { get; private set; } = true;
 
@@ -430,7 +433,7 @@ public sealed class PreviewControl : UserControl
         generateButton.Enabled = !closing && !IsMoving;
         historyButton.Enabled = !closing && !IsMoving;
         stopButton.Enabled = IsMoving && moveCancellation is { IsCancellationRequested: false };
-        moveButton.Enabled = !closing && !IsMoving && !IsStale && items.Any(i => i.Status == PreviewStatus.Planned)
+        moveButton.Enabled = !closing && CanBeginMove() && !IsMoving && !IsStale && items.Any(i => i.Status == PreviewStatus.Planned)
             && items.Where(i => i.Status == PreviewStatus.Planned).All(i => i.SourceSnapshot?.Identity is not null);
     }
 
@@ -439,7 +442,7 @@ public sealed class PreviewControl : UserControl
 
     private async Task MoveFilesAsync()
     {
-        if (closing || IsMoving || IsStale || !moveButton.Enabled) return;
+        if (closing || !CanBeginMove() || IsMoving || IsStale || !moveButton.Enabled) return;
         int approvedVersion = version;
         var approvedItems = items.ToArray();
         string approvedSource = sourceFolder;

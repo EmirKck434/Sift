@@ -11,7 +11,11 @@ public sealed class RulesControl : UserControl
     private readonly IRuleRepository repository;
     private readonly RulesLoadOperation loadOperation;
     private readonly System.Windows.Forms.Timer loadStatusTimer = new() { Interval = 100 };
-    private bool dispatchFailureShown;
+    private bool rulesNotificationAttempted, stateNotificationAttempted;
+    private bool notificationFailure, notificationFailedThisOperation, notificationSafetyAttempted;
+    private int notificationDepth;
+    private readonly List<string> notificationErrors = [];
+    private readonly Func<bool>? confirmReloadDiscard;
     private List<OrganizationRule> rules = [];
     private readonly DataGridView grid;
     private readonly Label status;
@@ -27,13 +31,25 @@ public sealed class RulesControl : UserControl
     private bool hasUnsavedChanges;
     public bool HasUnsavedChanges => hasUnsavedChanges;
     public bool IsLoading => loadOperation.IsLoading;
+    public bool IsSaving => IsLoading && loadOperation.IsSaveOperation;
+    public bool HasActiveDialog => ruleDialogActive;
+    public bool CanUseSavedRules => !IsSaving && !notificationFailure && !loadOperation.RequiresReload && !hasUnsavedChanges;
+    public bool HasNotificationFailure => notificationFailure;
+    public string NotificationError => string.Join("; ", notificationErrors);
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public Action<bool>? SetNotificationSafetyBlock { get; set; }
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public Func<bool> CanBeginSave { get; set; } = () => true;
+    private List<OrganizationRule>? pendingSaveDraft;
     private Guid? selectionToRestore;
     public event EventHandler? RulesChanged;
+    public event EventHandler? RepositoryStateChanged;
 
     public RulesControl() : this(new JsonRuleRepository()) { }
 
-    public RulesControl(IRuleRepository repository)
+    public RulesControl(IRuleRepository repository, Func<bool>? confirmReloadDiscard = null)
     {
+        this.confirmReloadDiscard = confirmReloadDiscard;
         this.repository = repository is JsonRuleRepository json ? json.CreateEditingSession() : repository;
         loadOperation = new(this.repository);
         loadStatusTimer.Tick += (_, _) => SynchronizeLoadStatus();
@@ -104,8 +120,8 @@ public sealed class RulesControl : UserControl
 
     private OrganizationRule? SelectedRule => grid.CurrentRow?.DataBoundItem as OrganizationRule;
     private bool CanUseUi => !IsDisposed && !Disposing && !loadOperation.IsShuttingDown;
-    private bool CanAcceptCommands => CanUseUi && loadOperation.AcceptsCommands && !ruleDialogActive;
-    private bool CanReload => CanUseUi && loadOperation.CanLoad && !ruleDialogActive;
+    private bool CanAcceptCommands => CanUseUi && !notificationFailure && notificationDepth == 0 && loadOperation.AcceptsCommands && !ruleDialogActive;
+    private bool CanReload => CanUseUi && notificationDepth == 0 && loadOperation.CanLoad && !ruleDialogActive;
 
     public void SuspendCommandsForExit() { loadOperation.SuspendForExit(); if (CanUseUi) UpdateButtons(); }
     public void ResumeAfterCancelledExit() { loadOperation.ResumeAfterCancelledExit(); if (CanUseUi) UpdateButtons(); }
@@ -115,23 +131,105 @@ public sealed class RulesControl : UserControl
     // UI timer/Exit call this on the owner thread; the worker never touches controls.
     public void SynchronizeLoadStatus()
     {
-        if (!CanUseUi) return;
+        if (!CanUseUi || notificationDepth > 0) return;
         if (loadOperation.State == RulesLoadState.UiUpdateFailed && !IsLoading)
         {
             loaded = false;
-            status.Text = "Rules could not be safely displayed. Editing is disabled. Reload to reconcile the file. Unsaved changes remain in this window; you can still exit Sift.";
+            if (loadOperation.IsSaveOperation && pendingSaveDraft is not null)
+            {
+                rules = pendingSaveDraft;
+                hasUnsavedChanges = true;
+            }
+            status.Text = loadOperation.IsSaveOperation
+                ? "The save result could not be safely displayed. The file may already have been saved. Editing is disabled. Changes remain in this window. Reload to reconcile the file; do not repeat the save."
+                : "Rules could not be safely displayed. Editing is disabled. Reload to reconcile the file. Unsaved changes remain in this window; you can still exit Sift.";
             status.ForeColor = EspressoTheme.Error;
             UpdateButtons();
-            if (!dispatchFailureShown)
-            {
-                dispatchFailureShown = true;
-                RulesChanged?.Invoke(this, EventArgs.Empty);
-            }
+            PublishRulesChanged();
+            if (!CanUseUi) return;
         }
         if (!IsLoading)
         {
-            UpdateButtons();
             loadStatusTimer.Stop();
+            if (loadOperation.State == RulesLoadState.Completed && !loadOperation.IsSaveOperation
+                && !notificationFailedThisOperation && notificationFailure)
+            {
+                // Only an explicitly loaded/applied list with successful safety notifications recovers.
+                notificationSafetyAttempted = false;
+                try
+                {
+                    SetNotificationSafetyBlock?.Invoke(false);
+                    notificationFailure = false;
+                    notificationErrors.Clear();
+                }
+                catch (Exception ex) { RecordNotificationFailure("Safety recovery", ex); }
+            }
+            if (!stateNotificationAttempted)
+            {
+                stateNotificationAttempted = true;
+                Publish(RepositoryStateChanged, "RepositoryStateChanged");
+            }
+            if (!CanUseUi) return;
+            if (notificationFailure)
+            {
+                loadOperation.RequireReload();
+                loaded = false;
+                if (loadOperation.IsSaveOperation && pendingSaveDraft is not null)
+                { rules = pendingSaveDraft; hasUnsavedChanges = true; }
+                status.Text = "Rule notifications could not be fully delivered. The file may already have been saved. "
+                    + "Editing and new file operations are blocked. Changes remain in this window; Reload to reconcile. " + NotificationError;
+                status.ForeColor = EspressoTheme.Error;
+            }
+            else if (loadOperation.State == RulesLoadState.Completed) pendingSaveDraft = null;
+            UpdateButtons();
+        }
+    }
+
+    private void BeginNotifications()
+    {
+        rulesNotificationAttempted = stateNotificationAttempted = false;
+        notificationFailedThisOperation = false;
+    }
+
+    private void PublishRulesChanged()
+    {
+        if (rulesNotificationAttempted || !CanUseUi) return;
+        rulesNotificationAttempted = true; // An attempted publication is not a successful delivery.
+        Publish(RulesChanged, "RulesChanged");
+    }
+
+    private void Publish(EventHandler? handlers, string name)
+    {
+        notificationDepth++;
+        try
+        {
+            foreach (EventHandler handler in handlers?.GetInvocationList() ?? [])
+            {
+                if (!CanUseUi) break;
+                try { handler(this, EventArgs.Empty); }
+                catch (Exception ex) { RecordNotificationFailure(name, ex); }
+            }
+        }
+        finally { notificationDepth--; }
+    }
+
+    private void RecordNotificationFailure(string name, Exception error)
+    {
+        notificationFailure = notificationFailedThisOperation = true;
+        loadOperation.RequireReload();
+        loaded = false;
+        // A later observer can open a nested message loop/Exit before Publish returns.
+        // Publish the safety-relevant draft/dirty state immediately, not on the next timer tick.
+        if (loadOperation.IsSaveOperation && pendingSaveDraft is not null)
+        { rules = pendingSaveDraft; hasUnsavedChanges = true; }
+        if (notificationErrors.Count < 8) notificationErrors.Add(name + ": " + error.Message);
+        if (!notificationSafetyAttempted)
+        {
+            notificationSafetyAttempted = true;
+            // Independent fail-closed latch; do not retry observers or the disk operation.
+            try { SetNotificationSafetyBlock?.Invoke(true); }
+            catch (Exception ex)
+            { if (notificationErrors.Count < 8) notificationErrors.Add("Safety stop: " + ex.Message); }
         }
     }
 
@@ -153,14 +251,14 @@ public sealed class RulesControl : UserControl
         Guid? selectedId = SelectedRule?.Id;
         bool attempted = false;
         var loading = loadOperation.StartAsync(
-            () => !hasUnsavedChanges || AppDialog.Show(this,
+            () => !hasUnsavedChanges || (confirmReloadDiscard?.Invoke() ?? (AppDialog.Show(this,
             "Reload rules from disk and discard the unsaved changes shown here? Choose No to keep them in this window.",
             "Reload Rules", MessageBoxButtons.YesNo, MessageBoxIcon.Warning,
-            MessageBoxDefaultButton.Button2) == DialogResult.Yes,
+            MessageBoxDefaultButton.Button2) == DialogResult.Yes)),
             () =>
             {
                 attempted = true;
-                dispatchFailureShown = false;
+                BeginNotifications();
                 loadStatusTimer.Start();
                 UpdateButtons();
                 status.Text = "Loading rules… Please wait.";
@@ -178,6 +276,7 @@ public sealed class RulesControl : UserControl
                     RefreshGrid(selectedId);
                     status.ForeColor = EspressoTheme.Muted;
                     hasUnsavedChanges = false;
+                    pendingSaveDraft = null;
                 }
                 catch
                 {
@@ -203,7 +302,7 @@ public sealed class RulesControl : UserControl
             {
                 if (!CanUseUi) return;
                 UpdateButtons();
-                if (attempted) RulesChanged?.Invoke(this, EventArgs.Empty);
+                if (attempted) PublishRulesChanged();
             });
         SynchronizeLoadStatus();
         return loading;
@@ -258,27 +357,51 @@ public sealed class RulesControl : UserControl
 
     private void PersistRules(List<OrganizationRule> next)
     {
-        if (loadOperation.RequiresReload || IsLoading || !CanUseUi) return;
+        if (notificationFailure || notificationDepth > 0 || loadOperation.RequiresReload || IsLoading || !CanUseUi || !CanBeginSave()) return;
         Guid? selectedId = SelectedRule?.Id;
-        try
-        {
-            repository.Save(next);
-            hasUnsavedChanges = false;
-            rules = next;
-            RefreshGrid(selectedId);
-            RulesChanged?.Invoke(this, EventArgs.Empty);
-        }
-        catch (Exception ex) when (IsStorageError(ex))
-        {
-            rules = next;
-            hasUnsavedChanges = true;
-            loaded = false;
-            RefreshGrid(selectedId);
-            status.Text = "Not saved — changes are kept in this window. Rules are read-only. Reload requires confirmation to discard these changes.";
-            status.ForeColor = EspressoTheme.Error;
-            ShowStorageError(ex);
-            RulesChanged?.Invoke(this, EventArgs.Empty);
-        }
+        // UI draft and worker snapshot never share mutable rule records or condition lists.
+        var draft = next.Select(RuleValues.Normalize).ToList();
+        _ = loadOperation.StartSaveAsync(draft,
+            () =>
+            {
+                pendingSaveDraft = draft;
+                rules = draft;
+                hasUnsavedChanges = true;
+                BeginNotifications();
+                loadStatusTimer.Start();
+                RefreshGrid(selectedId);
+                Publish(RepositoryStateChanged, "RepositoryStateChanged (saving)");
+                status.Text = "Saving rules… Please wait.";
+                status.ForeColor = EspressoTheme.Muted;
+            },
+            saved =>
+            {
+                if (!CanUseUi) return;
+                try
+                {
+                    rules = saved;
+                    RefreshGrid(selectedId);
+                    status.ForeColor = EspressoTheme.Muted;
+                    hasUnsavedChanges = notificationFailure;
+                }
+                catch { rules = draft; hasUnsavedChanges = true; loaded = false; throw; }
+            },
+            ex =>
+            {
+                if (!CanUseUi) return;
+                rules = draft; hasUnsavedChanges = true; loaded = false;
+                RefreshGrid(selectedId);
+                status.Text = "Save could not be confirmed. Changes remain in this window. Rules are read-only; Reload requires confirmation to discard them.";
+                status.ForeColor = EspressoTheme.Error;
+                ShowStorageError(ex);
+            },
+            () =>
+            {
+                if (!CanUseUi) return;
+                UpdateButtons();
+                PublishRulesChanged();
+            }, finishAdmittedCommand: ruleDialogActive);
+        SynchronizeLoadStatus();
     }
 
     private void MoveRule(int offset)

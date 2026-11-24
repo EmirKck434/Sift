@@ -88,7 +88,7 @@ public sealed class AutoOrganizeControl : UserControl
 
     public async Task StartWithConfirmationAsync(bool resume = false)
     {
-        if (controller.IsClosing || preparing || State is AutomaticState.Starting or AutomaticState.Watching or AutomaticState.Stopping) return;
+        if (controller.IsClosing || !controller.RulesCommandsAvailable || preparing || State is AutomaticState.Starting or AutomaticState.Watching or AutomaticState.Stopping) return;
         preparing = true;
         try
         {
@@ -129,7 +129,7 @@ public sealed class AutoOrganizeControl : UserControl
         if (progress.Revision < renderedRevision) return;
         renderedRevision = progress.Revision;
         bool running = progress.State is AutomaticState.Starting or AutomaticState.Watching or AutomaticState.Stopping;
-        start.Enabled = !controller.IsClosing && !running && !preparing;
+        start.Enabled = !controller.IsClosing && controller.RulesCommandsAvailable && !running && !preparing;
         choose.Enabled = !controller.IsClosing && !progress.IsMovingFile && !preparing;
         stop.Enabled = running && progress.State != AutomaticState.Stopping;
         status.Text = progress.Message;

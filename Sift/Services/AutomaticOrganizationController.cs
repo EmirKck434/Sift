@@ -12,10 +12,21 @@ public sealed class AutomaticOrganizationController : IAsyncDisposable
     private string? pausedRules;
     private bool paused, commandBusy;
     private volatile bool closing;
+    private volatile bool rulesNotificationBlocked;
     public string SelectedFolder { get; private set; } = "";
     public AutomaticProgress Progress => service.GetProgress();
     public bool CanResume => paused && !closing && Progress.State == AutomaticState.Stopped;
     public bool IsClosing => closing;
+    // UI admission only: existing sessions keep their own immutable rules and fingerprint checks.
+    public Func<bool> CanStartWithRules { get; set; } = () => true;
+    public bool RulesCommandsAvailable => !rulesNotificationBlocked && CanStartWithRules();
+    public void SetRulesNotificationBlock(bool blocked)
+    {
+        // Set before RequestStop: observer exceptions cannot reopen Start/Resume admission.
+        rulesNotificationBlocked = blocked;
+        if (blocked) { paused = false; service.RequestStop("Rule notification failed. Reload Rules before starting again."); }
+    }
+    public void RefreshCommandAvailability() => ProgressChanged?.Invoke(Progress);
     public event Action<AutomaticProgress>? ProgressChanged;
     public event Action? FilesMoved;
     public AutomaticOrganizationController(IRuleRepository rules, IFileHistoryRepository history,
@@ -39,6 +50,8 @@ public sealed class AutomaticOrganizationController : IAsyncDisposable
     public async Task<bool> StartAsync(bool confirmed, bool resume = false)
     {
         if (!confirmed || closing) return false;
+        if (!RulesCommandsAvailable)
+            throw new InvalidOperationException("Rules are being saved or need reconciliation. Wait for the save to finish, or Reload in Rules before starting monitoring.");
         if (commandBusy) throw new InvalidOperationException("A monitoring command is already in progress.");
         commandBusy = true;
         try
