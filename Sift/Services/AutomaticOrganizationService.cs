@@ -24,8 +24,9 @@ public sealed class AutomaticOrganizationService : IAsyncDisposable
     private long revision;
     private bool disposed;
 
-    private sealed class Session(string folder)
+    private sealed class Session(string folder, string? expectedRules)
     {
+        internal readonly string? ExpectedRules = expectedRules;
         internal readonly Guid Id = Guid.NewGuid();
         internal readonly string Folder = folder;
         internal readonly CancellationTokenSource Cancellation = new();
@@ -55,7 +56,7 @@ public sealed class AutomaticOrganizationService : IAsyncDisposable
         lock (sync) return new(revision, state, folder, movingFile, pending, moved, skipped, message, events.ToArray());
     }
 
-    public Task<bool> StartAsync(string sourceFolder, bool isConfirmed)
+    public Task<bool> StartAsync(string sourceFolder, bool isConfirmed, string? expectedRules = null)
     {
         if (!isConfirmed) return Task.FromResult(false);
         string normalized = PreviewPathService.NormalizeFolder(sourceFolder);
@@ -63,7 +64,7 @@ public sealed class AutomaticOrganizationService : IAsyncDisposable
         {
             ObjectDisposedException.ThrowIf(disposed, this);
             if (active is { Finished: false }) throw new InvalidOperationException("Stop the current monitoring session first.");
-            var session = new Session(normalized);
+            var session = new Session(normalized, expectedRules);
             var stopRegistration = coordinator.RegisterAutomaticStop(() => RequestStop("Auto Organize stopped for a manual move or Undo."));
             active = session; folder = normalized; state = AutomaticState.Starting;
             pending = moved = skipped = 0; events.Clear();
@@ -114,7 +115,10 @@ public sealed class AutomaticOrganizationService : IAsyncDisposable
                 approvedRules = rules.Load().Select(RuleValues.Normalize).ToList();
                 if (!approvedRules.Any(r => r.IsActive)) throw new InvalidOperationException("No active rules. Monitoring was not started.");
                 fingerprint = Fingerprint(approvedRules);
+                if (session.ExpectedRules is not null && fingerprint != session.ExpectedRules)
+                    throw new InvalidOperationException("The rules have changed during preparation. Select Start and confirm again.");
                 root = watcher.ReadIdentity();
+                token.ThrowIfCancellationRequested(); // Stop may arrive during the startup Rules/identity read.
                 watcher.Start(); // Önce olaylar, sonra tam başlangıç envanteri.
                 var initial = watcher.ReadFiles(options.MaximumFiles, token);
                 baseline = initial.Select(o => o.IdentityKey).ToHashSet(StringComparer.Ordinal);

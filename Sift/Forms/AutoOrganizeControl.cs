@@ -18,7 +18,8 @@ public sealed class AutoOrganizeControl : UserControl
     private int lastEventCount = -1;
     private bool preparing;
     private bool choosing;
-    public bool HasUiOperation => preparing || choosing;
+    public bool HasUiOperation => confirming || choosing;
+    private bool confirming;
     public bool IsMovingFile => controller.Progress.IsMovingFile;
     public AutomaticState State => controller.Progress.State;
     public event EventHandler? StateChanged;
@@ -94,16 +95,19 @@ public sealed class AutoOrganizeControl : UserControl
         {
             if (string.IsNullOrWhiteSpace(folderBox.Text))
             { Sift.Forms.AppDialog.Show(this, "Choose a folder to monitor first.", UiText.AutoOrganize); return; }
-            if (Sift.Forms.AppDialog.Show(this, $"Folder to monitor:\n{folderBox.Text}\n\n"
+            confirming = true;
+            var consent = Sift.Forms.AppDialog.Show(this, $"Folder to monitor:\n{folderBox.Text}\n\n"
                 + "Existing files will not move. New files that are ready and match your rules will be moved and recorded in history without individual confirmation during this session.\n"
                 + "Subfolders are not monitored. Files that are not ready or cannot be verified are left unchanged. Download completion cannot be reliably detected for every application.\n\nStart Auto Organize?",
-                "Confirm Auto Organize", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+                "Confirm Auto Organize", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
+            confirming = false;
+            if (consent != DialogResult.Yes) return;
             start.Enabled = choose.Enabled = false;
             await controller.StartAsync(confirmed: true, resume: resume);
         }
         catch (Exception ex) when (FileMoveService.IsHistoryError(ex) || ex is InvalidOperationException)
-        { if (!controller.IsClosing) Sift.Forms.AppDialog.Show(this, "Unable to start monitoring. " + ex.Message, UiText.AutoOrganize, MessageBoxButtons.OK, MessageBoxIcon.Warning); }
-        finally { preparing = false; if (!IsDisposed && !Disposing) Render(controller.Progress); }
+        { if (!controller.IsClosing && !IsDisposed && !Disposing) Sift.Forms.AppDialog.Show(this, "Unable to start monitoring. " + ex.Message, UiText.AutoOrganize, MessageBoxButtons.OK, MessageBoxIcon.Warning); }
+        finally { confirming = preparing = false; if (!IsDisposed && !Disposing) Render(controller.Progress); }
     }
 
     public Task StopAsync(string reason = "Monitoring stopped by the user. Select Start to begin a new session.") => controller.StopAsync(reason);

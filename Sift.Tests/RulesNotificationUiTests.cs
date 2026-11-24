@@ -284,7 +284,8 @@ internal static class RulesNotificationUiTests
             var starting = automatic.StartAsync(true);
             if (holdInitial)
             {
-                check(watcher.InitialEntered.Wait(5000) && !starting.IsCompleted,
+                PumpUntil(() => watcher.InitialEntered.IsSet);
+                check(watcher.InitialEntered.IsSet && !starting.IsCompleted,
                     "A real production Start is pending in the controlled initial inventory before Save");
                 // Deliberately omit RulesChanged -> Stop to exercise the independent fingerprint check.
                 Invoke(rules, "SaveRules", new List<OrganizationRule> { new() { Name = "New rules during initial inventory", Keywords = ["changed"] } });

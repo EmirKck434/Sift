@@ -152,6 +152,7 @@ public sealed class SiftApplicationContext : ApplicationContext
     }
     private async Task ToggleAutomaticAsync()
     {
+        if (exitTask is null && automatic.IsPreparing) { await automatic.StopAsync(); UpdateTray(); return; }
         if (exitTask is not null || trayCommandBusy) return;
         if (window.HasModalInteraction) { ShowWindow(); window.ShowLifecycleStatus("Finish the open operation or confirmation dialog first."); return; }
         trayCommandBusy = true; UpdateTray();
@@ -192,8 +193,8 @@ public sealed class SiftApplicationContext : ApplicationContext
     {
         if (disposed || finalClose || !tray.IsAvailable) return;
         tray.Update(automatic.Progress, automatic.CanResume, automatic.SelectedFolder.Length > 0,
-            trayCommandBusy || window.HasModalInteraction
-                || (!automatic.RulesCommandsAvailable && automatic.Progress.State != AutomaticState.Watching), exitTask is not null);
+            (trayCommandBusy && !automatic.IsPreparing) || window.HasModalInteraction
+                || (!automatic.RulesCommandsAvailable && automatic.Progress.State != AutomaticState.Watching), exitTask is not null, automatic.IsPreparing);
     }
     private void OnThreadException(object sender, ThreadExceptionEventArgs e)
     {

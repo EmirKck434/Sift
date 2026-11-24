@@ -22,7 +22,7 @@
   <ItemGroup>
     <ProjectReference Include="../Sift/Sift.csproj" />
     <Compile Include="Program.cs;TestWorkspace.cs;LogicTests.cs;RulesProtectionTests.cs;RulesLoadTests.cs;RulesDispatchTests.cs;RulesSaveTests.cs;ExitConfirmationTests.cs;MoveResultReliabilityTests.cs;MovePathPolicyTests.cs;PreviewTests.cs;IsolationTests.cs;MoveTests.cs;UndoTests.cs;AutomaticTests.cs;BackgroundTests.cs" />
-    <Compile Include="UiTests.cs;UiPreviewTests.cs;BackgroundUiTests.cs;RulesLoadUiTests.cs;RulesSaveUiTests.cs;RulesNotificationUiTests.cs;RuleEditorResponsivenessTests.cs;RuleEditorLifecycleTests.cs" Condition="'$(TestGroup)' == 'Ui' Or '$(TestGroup)' == 'Visual'" />
+    <Compile Include="UiTests.cs;UiPreviewTests.cs;BackgroundUiTests.cs;RulesLoadUiTests.cs;RulesSaveUiTests.cs;RulesNotificationUiTests.cs;RuleEditorResponsivenessTests.cs;RuleEditorLifecycleTests.cs;AutomaticPreparationTests.cs" Condition="'$(TestGroup)' == 'Ui' Or '$(TestGroup)' == 'Visual'" />
     <Compile Include="VisualTests.cs" Condition="'$(TestGroup)' == 'Visual'" />
     <Compile Include="PermissionTests.cs" Condition="'$(TestGroup)' == 'Permissions'" />
   </ItemGroup>

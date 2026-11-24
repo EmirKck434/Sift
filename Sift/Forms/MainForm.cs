@@ -69,6 +69,7 @@ public partial class MainForm : Form
 
     public async Task<bool> ConfirmExitAsync(Func<bool> systemShutdown)
     {
+        automatic.SuspendForExit();
         rulesControl.SuspendCommandsForExit();
         bool approved = false;
         try
@@ -102,7 +103,10 @@ public partial class MainForm : Form
         finally
         {
             if (!approved && !closing && !IsDisposed && !Disposing)
+            {
                 rulesControl.ResumeAfterCancelledExit();
+                automatic.ResumeAfterCancelledExit();
+            }
         }
     }
     public Task WaitForRulesIdleAsync() => rulesControl.WaitForIdleAsync();

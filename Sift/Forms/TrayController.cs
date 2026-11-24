@@ -30,11 +30,11 @@ public sealed class TrayController : IDisposable
         { IsAvailable = false; }
         return IsAvailable;
     }
-    public void Update(AutomaticProgress progress, bool canResume, bool hasFolder, bool busy, bool closing)
+    public void Update(AutomaticProgress progress, bool canResume, bool hasFolder, bool busy, bool closing, bool preparing = false)
     {
         bool running = progress.State is AutomaticState.Starting or AutomaticState.Watching or AutomaticState.Stopping;
-        toggle.Text = running ? "Pause Auto Organize" : canResume ? "Resume Auto Organize" : "Auto Organize — Confirm to Start";
-        toggle.Enabled = !closing && !busy && hasFolder && progress.State is not (AutomaticState.Starting or AutomaticState.Stopping);
+        toggle.Text = preparing ? "Stop Auto Organize" : running ? "Pause Auto Organize" : canResume ? "Resume Auto Organize" : "Auto Organize — Confirm to Start";
+        toggle.Enabled = !closing && !busy && hasFolder && (preparing || progress.State is not (AutomaticState.Starting or AutomaticState.Stopping));
         exit.Enabled = !closing;
         icon.Text = closing ? "Sift — Waiting to exit safely" : progress.State switch
         {
