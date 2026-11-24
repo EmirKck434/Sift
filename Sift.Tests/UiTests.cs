@@ -23,6 +23,7 @@ internal static partial class Program
         Check(extensions.TryAdd("PDF", out _), "Add editor extension");
         Check(extensions.Enabled, "Condition enables input");
         Invoke(editor, "Save_Click", null, EventArgs.Empty);
+        PumpUntil(() => !editor.IsValidating);
         Check(editor.SavedRule is { IsActive: true } && editor.SavedRule.Extensions.SequenceEqual([".pdf"]), "Editor creates rule");
         var original = editor.SavedRule!;
         original.SizeInBytes = 1025;
@@ -30,6 +31,7 @@ internal static partial class Program
         Field<TextBox>(edit, "nameBox").Text = "Yeni ad";
         Field<CheckBox>(edit, "activeBox").Checked = false;
         Invoke(edit, "Save_Click", null, EventArgs.Empty);
+        PumpUntil(() => !edit.IsValidating);
         Check(edit.SavedRule?.Id == original.Id && edit.SavedRule.Name == "Yeni ad" && !edit.SavedRule.IsActive, "Editor updates same identity");
         Check(edit.SavedRule?.SizeInBytes == 1025, "Unedited byte threshold preserved");
         Check(original.Name == "Test kuralı" && original.IsActive, "Editor does not mutate original");
@@ -58,6 +60,7 @@ internal static partial class Program
         var keywordInput = Field<RuleValueListControl>(pending, "keywordsControl");
         Field<TextBox>(keywordInput, "input").Text = "ders";
         Invoke(pending, "Save_Click", null, EventArgs.Empty);
+        PumpUntil(() => !pending.IsValidating);
         Check(pending.SavedRule!.Keywords.SequenceEqual(["ders"]), "Save commits pending keyword");
     }
 
@@ -244,6 +247,7 @@ internal static partial class Program
         Field<RuleValueListControl>(editor, "keywordsControl").TryAdd("lecture", out _);
         Field<RuleValueListControl>(editor, "extensionsControl").TryAdd("pptx", out _);
         Invoke(editor, "Save_Click", null, EventArgs.Empty);
+        PumpUntil(() => !editor.IsValidating);
         repo.Save([editor.SavedRule!]);
         loaded = repo.Load().Single();
         Check(loaded.Id == id && loaded.Keywords.Count == 2 && loaded.Extensions.Count == 2, "Edit legacy rule and reload preserves all values");
@@ -261,6 +265,7 @@ internal static partial class Program
         var keywordChips = Field<FlowLayoutPanel>(keywordValues, "chips");
         Invoke(keywordChips.Controls[0], "OnClick", EventArgs.Empty);
         Invoke(removalEditor, "Save_Click", null, EventArgs.Empty);
+        PumpUntil(() => !removalEditor.IsValidating);
         repo.Save([removalEditor.SavedRule!]);
         Check(repo.Load().Single().Keywords.SequenceEqual(["lecture"]), "Removing one keyword persists and retains other keywords");
     }

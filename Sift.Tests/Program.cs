@@ -31,6 +31,8 @@ internal static partial class Program
             RulesLoadUiTests.Run(Check);
             RulesSaveUiTests.Run(Check);
             RulesNotificationUiTests.Run(Check);
+            RuleEditorResponsivenessTests.Run(Check);
+            RuleEditorLifecycleTests.Run(Check);
             TestLegacyEditor(root);
             TestScanUi(root);
             TestSortingUi(root);

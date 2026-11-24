@@ -24,6 +24,7 @@ public sealed class RuleValueListControl : UserControl
     private bool arranging;
 
     public IReadOnlyList<string> Values => values.AsReadOnly();
+    public string PendingText => input.Text;
 
     public RuleValueListControl(bool extensions)
     {

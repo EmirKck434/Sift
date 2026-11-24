@@ -25,6 +25,7 @@ public partial class MainForm : Form
     private RulesControl rulesControl = null!;
     private readonly ExitConfirmationGuard exitConfirmation = new();
     private readonly Func<bool>? confirmUnsavedExit;
+    private readonly Func<OrganizationRule?, RuleEditorForm>? ruleEditorFactory;
     private bool systemShutdownRequested;
     private int scanJobs;
     private EspressoTabControl? navigationTabs;
@@ -136,8 +137,9 @@ public partial class MainForm : Form
 
     public MainForm(IRuleRepository ruleRepository, IFileHistoryRepository? historyRepository = null,
         AutomaticOrganizationController? automatic = null, FileOperationCoordinator? coordinator = null, AppSettingsService? settings = null,
-        Func<bool>? confirmUnsavedExit = null)
+        Func<bool>? confirmUnsavedExit = null, Func<OrganizationRule?, RuleEditorForm>? ruleEditorFactory = null)
     {
+        this.ruleEditorFactory = ruleEditorFactory;
         this.confirmUnsavedExit = confirmUnsavedExit;
         this.ruleRepository = ruleRepository;
         this.historyRepository = historyRepository ?? new JsonFileHistoryRepository();

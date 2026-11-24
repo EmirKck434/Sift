@@ -16,6 +16,7 @@ public sealed class RulesControl : UserControl
     private int notificationDepth;
     private readonly List<string> notificationErrors = [];
     private readonly Func<bool>? confirmReloadDiscard;
+    private readonly Func<OrganizationRule?, RuleEditorForm> createEditor;
     private List<OrganizationRule> rules = [];
     private readonly DataGridView grid;
     private readonly Label status;
@@ -47,8 +48,10 @@ public sealed class RulesControl : UserControl
 
     public RulesControl() : this(new JsonRuleRepository()) { }
 
-    public RulesControl(IRuleRepository repository, Func<bool>? confirmReloadDiscard = null)
+    public RulesControl(IRuleRepository repository, Func<bool>? confirmReloadDiscard = null,
+        Func<OrganizationRule?, RuleEditorForm>? createEditor = null)
     {
+        this.createEditor = createEditor ?? (rule => new RuleEditorForm(rule));
         this.confirmReloadDiscard = confirmReloadDiscard;
         this.repository = repository is JsonRuleRepository json ? json.CreateEditingSession() : repository;
         loadOperation = new(this.repository);
@@ -315,7 +318,7 @@ public sealed class RulesControl : UserControl
         UpdateButtons();
         try
         {
-            using var editor = new RuleEditorForm(create ? null : SelectedRule);
+            using var editor = createEditor(create ? null : SelectedRule);
             if (editor.ShowDialog(this) != DialogResult.OK || editor.SavedRule is not { } edited) return;
             var next = rules.ToList();
             int index = next.FindIndex(r => r.Id == edited.Id);
